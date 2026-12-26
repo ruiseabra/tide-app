@@ -53,7 +53,7 @@ const jobs = {
   },
   async names({ lat, lon, label, taken }) {
     let p = await data.places(lat, lon); if (!p.length) p = await data.places(lat, lon, 60);
-    return suggestNames(p, data.head.sites.map(s => s.status === 'installed' ? s.site : s.hold).filter(Boolean).concat(taken), label);
+    return suggestNames(p, data.head.sites.filter(s => s.status === 'installed').map(s => s.site).concat(taken), label);
   },
   tile({ level, key }) { return data.tile(level, key); },
   // coastal pixels with the letter of their main tide type, for the map

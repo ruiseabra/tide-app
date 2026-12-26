@@ -51,28 +51,27 @@ async function setDay(day, keepScroll) {
 }
 // ---------------------------------------------------------------- names of new sites
 const keyOf = p => p.lat.toFixed(4) + ',' + p.lon.toFixed(4), official = p => p.site && inst(p), codeOf = p => official(p) ? p.site : S.name ? S.name.code : '';
-// what the CCTBON list says of a code for this place: { no } when it can't be used, { warn } when it can but something has to change
+// a code for this place: { no } when it can't be used, { warn } for something to know. A code of an installed site is never given to another
+const installedAs = code => S.info.sites.find(x => inst(x) && x.site === code);
 function judge(code, p) {
+  const s = installedAs(code); if (s) return { no: `${code} is already ${s.label}, installed in CCTBON. It can\u2019t be used for another site. Choose other letters.`, taken: true };
   if (!/^[a-z]{2}[a-z0-9]{3}$/.test(code)) return { no: 'Two letters, then three letters or numbers' };
-  const all = S.info.sites, s = all.find(x => inst(x) && x.site === code); if (s) return { no: `${code} can\u2019t be used: it is ${s.label}, already installed in CCTBON` };
-  const k = Object.keys(S.names).find(k => S.names[k].code === code && k !== keyOf(p)); if (k) return { no: `${code} can\u2019t be used: you gave it to ${S.names[k].label || k}` };
-  const h = all.find(x => !inst(x) && x.hold === code); if (h) return isPlanned(h, p) ? { fine: `${code} is the code planned for this site` } : { warn: `${code} is set aside for ${h.label}, which is planned but not installed. If you use it here, the code of ${h.label} in CCTBON has to be changed` };
-  return { fine: `${code} is free` };
+  const k = Object.keys(S.names).find(k => S.names[k].code === code && k !== keyOf(p)); return k ? { warn: `${code} is free in CCTBON, but you also gave it to ${S.names[k].label || k}` } : { fine: `${code} is free` };
 }
-const isPlanned = (h, p) => h.site === p.site || same(h, p);
-// another site that already goes by this name
-function namesake(label, p) { const q = plainName(label).trim(); const s = q && S.info.sites.find(x => plainName(x.label).trim() === q && !isPlanned(x, p)); return s ? `There is already a site called ${s.label} in CCTBON (${inst(s) ? s.site + ', installed' : 'planned'}, ${km(kmB(s, p))} away)` : ''; }
+// an installed site that already goes by this name
+function namesake(label, p) { const q = plainName(label).trim(); const s = q && S.info.sites.find(x => inst(x) && plainName(x.label).trim() === q); return s ? `There is already a site called ${s.label} in CCTBON (${s.site}, ${km(kmB(s, p))} away)` : ''; }
 const plainName = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function nameIt() {
   const p = S.place; if (official(p)) return; const own = S.names[keyOf(p)];
   try { S.ideas = await ask('names', { lat: p.lat, lon: p.lon, label: (own && own.label) || p.label, taken: Object.keys(S.names).filter(k => k !== keyOf(p)).map(k => S.names[k].code) }); } catch (e) { S.ideas = { country: '', list: [] }; }
-  const mine = S.info.sites.find(x => !inst(x) && x.hold && isPlanned(x, p)); if (mine && !S.ideas.list.some(o => o.code === mine.hold)) S.ideas.list.unshift({ code: mine.hold, name: mine.label, own: true });
-  if (own) { S.name = { ...own, kept: true }; if (own.label) p.label = own.label; } else if (S.ideas.list.length) S.name = { code: S.ideas.list[0].code, label: p.label || S.ideas.list[0].name };
+  const now = own && installedAs(own.code), done = now && kmB(now, p) < 2;   // (the site itself, once CCTBON has it)
+  if (own && (!now || done)) { S.name = { ...own, kept: true }; if (own.label) p.label = own.label; } else {   // (a code kept earlier goes once CCTBON installs a site with it)
+    if (own) { if (own.label) p.label = own.label; toast(`${own.code} is now ${now.label} in CCTBON. This site needs another name.`); }
+    if (S.ideas.list.length) S.name = { code: S.ideas.list[0].code, label: p.label || S.ideas.list[0].name };
+  }
 }
 const title = p => p.label || (S.name && S.name.label) || coord(p.lat, p.lon);
 const dateOf = d => dm(Date.parse(d) / 864e5) + ' ' + d.slice(0, 4);
-// under the site's code: a code kept earlier is checked again, as the list may have grown
-function nameNote(p) { const v = judge(S.name.code, p); return v.no ? [v.no, 'Choose another with the pencil'] : [S.name.kept ? 'Your choice, not in CCTBON yet' : 'Suggested, not in CCTBON yet', v.warn].filter(Boolean); }
 function editName(then) {
   const p = S.place, d = $('dialog'), cur = S.name || { code: S.ideas.country, label: '' };
   d.innerHTML = `<form method="dialog"><h2>Name this site</h2><p>CCTBON names: two letters for the country or territory and three for the place. It has to be the only one in the network.</p><div class="code"><input id="n1" maxlength="2" value="${esc(cur.code.slice(0, 2))}" aria-label="Country, two letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input id="n2" maxlength="3" value="${esc(cur.code.slice(2))}" aria-label="Place, three letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div><p id="n3" role="status"></p>` +
@@ -80,13 +79,14 @@ function editName(then) {
     `<label class="full">Name<input id="n4" value="${esc(p.label || cur.label || '')}" autocomplete="off"></label><p id="n7" class="warn" role="status" hidden></p><p class="small">Checked against the cctbon.org list of ${dateOf(S.info.listed)}.</p><div class="row"><button type="button" class="btn" id="n5">Cancel</button><button class="btn main" id="n6">Keep this name</button></div></form>`;
   const code = () => ($('n1').value + $('n2').value).trim().toLowerCase(), check = () => {
     const v = judge(code(), p), l = namesake($('n4').value, p); $('n3').textContent = v.no || v.warn || v.fine; $('n3').className = v.no ? 'bad' : v.warn ? 'warn' : 'ok'; $('n7').textContent = l; $('n7').hidden = !l;
-    $('n6').disabled = !!v.no; $('n6').textContent = v.warn ? 'Use it anyway' : 'Keep this name'; return !v.no;
+    $('n6').disabled = !!v.no; $('n6').textContent = v.taken ? 'Code taken' : 'Keep this name'; d.querySelector('.code').classList.toggle('taken', !!v.taken); return !v.no;
   };
   for (const i of ['n1', 'n2', 'n4']) on($(i), 'input', check); check(); $('n5').onclick = () => d.close();
   on(d.querySelector('form'), 'click', e => { const b = e.target.closest('[data-idea]'); if (!b) return; const o = S.ideas.list[+b.dataset.idea]; $('n1').value = o.code.slice(0, 2); $('n2').value = o.code.slice(2); $('n4').value = o.name; check(); });
   d.querySelector('form').onsubmit = e => { if (!check()) return e.preventDefault(); keepName({ code: code(), label: $('n4').value.trim() }); if (then) then(); }; d.showModal(); document.activeElement.blur();
 }
 function keepName(v) {
+  if (installedAs(v.code)) return;
   const p = S.place; S.names[keyOf(p)] = v; store.set('names', S.names); S.name = { ...v, kept: true }; p.label = v.label || undefined;
   for (const l of [S.recent, S.favs]) for (const x of l) if (same(x, p)) { x.label = p.label; x.own = v.code; } store.set('recent', S.recent); store.set('favs', S.favs); store.set('last', { q: S.recent[0], day: S.day }); drawHead(); draw(true);
 }
@@ -157,7 +157,7 @@ const VIEWS = {
     const letters = [...main.slice(1)].map(l => legend('range', l) ? t('range', l, v.range.toFixed(1) + ' m') : t('waves', l, v.rtr !== null ? v.rtr.toFixed(1) + ' times' : '')).join('');
     const others = info.sites.filter(s => inst(s) && !same(s, p)), typed = others.filter(s => s.code), near = others.map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 4), sameType = typed.filter(s => s.code === c).length;
     return card(`Tide type ${c}`, '', t('group', c[0], u !== null ? 'about ' + h2(u) + ' solar time' : '') + letters + [...suf].map(l => t('suffix', l)).join('') + `<p class="lead2" style="margin-top:12px">${v.weather_ratio !== null ? `Air pressure alone can move the water about ${(v.weather_ratio * v.range / 2).toFixed(1)} m up or down.` : ''} ${p.doubtful ? 'The tide model is known to be unreliable here: check with a tide table.' : ''}</p>`) +
-      card('About the site', '', '<dl>' + (codeOf(p) ? fact('Site name', codeOf(p), official(p) ? '' : nameNote(p)) : '') + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, 'Clock: ' + p.tz]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + (S.paper ? '' : `<div class="row">${official(p) ? '' : '<button class="btn" id="rename2">Change name</button>'}<a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`)) +
+      card('About the site', '', '<dl>' + (codeOf(p) ? fact('Site name', codeOf(p), official(p) ? '' : installedAs(S.name.code) ? 'Now installed in CCTBON' : S.name.kept ? 'Your choice, not in CCTBON yet' : 'Suggested, not in CCTBON yet') : '') + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, 'Clock: ' + p.tz]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + (S.paper ? '' : `<div class="row">${official(p) ? '' : '<button class="btn" id="rename2">Change name</button>'}<a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`)) +
       (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
       card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
       card('What CCTBON already covers', `Mean daily range (m) by latitude, installed sites; yellow: this one. ${sameType} of ${typed.length} have this tide type`, Charts.coverage(info.sites, p)) +
