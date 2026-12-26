@@ -81,3 +81,4 @@ main,#sheet,dialog,#welcome{overflow-x:hidden;overscroll-behavior-x:none}main,#s
 @media (display-mode:standalone),(display-mode:fullscreen){html:not(.short),html:not(.short) body{height:100vh;overflow:visible}html:not(.short) #app{height:100vh;overflow:hidden}
 @supports (-webkit-touch-callout:none){#head{padding-top:calc(env(safe-area-inset-top) + 24px)}#search{top:calc(env(safe-area-inset-top) + 24px)}#gps{top:calc(env(safe-area-inset-top) + 84px)}#tabs{padding-bottom:max(4px,calc(env(safe-area-inset-bottom) - 10px))}}}
 .sat{cursor:crosshair}.sat .move b{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;background:var(--tint);border:3px solid #fff;box-shadow:0 0 0 1.5px #111}.sat .move .btn{position:absolute;right:10px;bottom:10px;margin:0}
+dialog .warn{color:#8a5200;font-weight:600}dialog .small{font-size:12px;margin:10px 0 0}@media (prefers-color-scheme:dark){dialog .warn{color:#f3c06b}}

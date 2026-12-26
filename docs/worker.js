@@ -1,7 +1,7 @@
 // Keeps the data file (in the app's private storage) and does the calculations, away from the page.
 'use strict';
 importScripts('calc.js', 'data.js', 'names.js');
-const FILE = 'tides.ctd';
+const FILE = 'tides.ctd', LIST = 'sites.json';   // the list: CCTBON sites newer than those in the data file
 let data = null, now = null;   // now: the place in use, with its long-term numbers
 const root = () => navigator.storage.getDirectory();
 
@@ -9,7 +9,9 @@ const jobs = {
   async open() {
     let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
     if (!f.size) return null;
-    data = await Data.open(f); now = null; return info();
+    data = await Data.open(f); now = null; data.listed = data.head.built;
+    try { useSites(JSON.parse(await (await (await (await root()).getFileHandle(LIST)).getFile()).text())); } catch (e) { /* no newer list */ }
+    return info();
   },
   async load({ file }, tell) {
     const head = await readHeader(file), dir = await root(), tmp = await dir.getFileHandle(FILE, { create: true });
@@ -23,6 +25,13 @@ const jobs = {
       w.write(new Uint8Array(await file.slice(0, 4).arrayBuffer()), { at: 0 }); w.flush();
     } catch (e) { w.truncate(0); throw e; } finally { w.close(); }
     return jobs.open();
+  },
+  async sites({ file }) {
+    let t, l; try { t = await file.text(); l = JSON.parse(t); } catch (e) { l = null; }
+    if (!l || l.type !== 'cctbon-sites' || !Array.isArray(l.sites) || l.sites.length < 100 || !l.sites.every(s => s.site && s.label && Number.isFinite(s.lat) && Number.isFinite(s.lon))) throw new Error('This is not a list of CCTBON sites.');
+    if (l.date < data.listed) throw new Error(`This list is older (${l.date}) than the one in use (${data.listed}).`);
+    const w = await (await (await root()).getFileHandle(LIST, { create: true })).createSyncAccessHandle(); try { w.truncate(0); w.write(new TextEncoder().encode(t), { at: 0 }); w.flush(); } finally { w.close(); }
+    useSites(l); return info();
   },
   async place({ q, below }) {
     const p = await data.place(q); if (!p) return null;
@@ -44,7 +53,7 @@ const jobs = {
   },
   async names({ lat, lon, label, taken }) {
     let p = await data.places(lat, lon); if (!p.length) p = await data.places(lat, lon, 60);
-    return suggestNames(p, data.head.sites.filter(s => s.status === 'installed').map(s => s.site).concat(taken), label);
+    return suggestNames(p, data.head.sites.map(s => s.status === 'installed' ? s.site : s.hold).filter(Boolean).concat(taken), label);
   },
   tile({ level, key }) { return data.tile(level, key); },
   // coastal pixels with the letter of their main tide type, for the map
@@ -53,7 +62,8 @@ const jobs = {
     return { ids: data.ids.slice(), group };
   }
 };
-function info() { const h = data.head; return { built: h.built, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
+function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
+function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 
 onmessage = async ({ data: m }) => {
   try { const r = await jobs[m.job](m.arg || {}, x => postMessage({ id: m.id, progress: x })); postMessage({ id: m.id, result: r }); }

@@ -8,4 +8,4 @@ what a logger goes through at each height, for any coast. It runs offline once a
 
 - `app/`: the source. `calc.js` tides and all numbers, `data.js` the data file, `worker.js` runs both; `names.js` suggests names for new sites; `map.js`, `charts.js`, `ui.js` the page; `satellite.js` shows satellite pictures (Esri World Imagery, online only); `pdf.js` writes the long plot as a PDF.
 - `docs/`: what is published, made by `tools/build.sh docs`. Run it after every change: it also sets the version that tells phones to update.
-- `tools/`: `basis.py` (time part of the tides, from pyfes), `coast.py` (GSHHG coastline), `names.py` (place names near the coast, from GeoNames), `layers.R` (from the package tidescape), `pack.py` (all into `tides.ctd`), `check_fes.js` (the app's tides against FES).
+- `tools/`: `basis.py` (time part of the tides, from pyfes), `coast.py` (GSHHG coastline), `names.py` (place names near the coast, from GeoNames), `layers.R` (from the package tidescape), `pack.py` (all into `tides.ctd`), `sites.py` (a newer list of CCTBON sites as a small file), `check_fes.js` (the app's tides against FES).
