@@ -83,3 +83,10 @@ main,#sheet,dialog,#welcome{overflow-x:hidden;overscroll-behavior-x:none}main,#s
 .sat{cursor:crosshair}.sat .move b{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;background:var(--tint);border:3px solid #fff;box-shadow:0 0 0 1.5px #111}.sat .move .btn{position:absolute;right:10px;bottom:10px;margin:0}
 dialog .warn{color:#8a5200;font-weight:600}dialog .small{font-size:12px;margin:10px 0 0}@media (prefers-color-scheme:dark){dialog .warn{color:#f3c06b}}
 .code.taken input{border-color:#c22a1f;color:#c22a1f;background:color-mix(in srgb,#c22a1f 10%,var(--card));outline-color:#c22a1f}@media (prefers-color-scheme:dark){.code.taken input{color:#ff9d90;border-color:#ff9d90}}
+/* the Find tab: map, search, and what was chosen; while typing, the list covers the map (the phone's keyboard hides its lower half) */
+#places.typing #sheet{top:calc(env(safe-area-inset-top) + 72px);bottom:0;max-height:none;border-radius:0;box-shadow:none;padding-bottom:55vh}#places.typing{background:var(--card)}#places.typing #map,#places.typing #gps{visibility:hidden}#places.typing #search input,#places.typing #search button{background:var(--bg);box-shadow:none}
+@media (display-mode:standalone),(display-mode:fullscreen){@supports (-webkit-touch-callout:none){#places.typing #sheet{top:calc(env(safe-area-inset-top) + 86px)}}}
+.named{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);margin-top:8px!important;padding-top:8px}.named b{color:var(--ink);font-size:19px;margin:0 8px;letter-spacing:.02em}.named .btn{min-height:40px}
+#tabs button{font-size:10.5px;letter-spacing:-.01em;min-width:0}
+#places.tabbed #sheet{padding-bottom:12px}#places.tabbed.typing #sheet{padding-bottom:55vh}
+#tabs button{white-space:nowrap}@media (max-width:350px){#tabs button{font-size:9.5px}}

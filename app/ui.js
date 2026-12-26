@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id), on = (e, t, f) => e.addEventListene
 const store = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) { } } };
 const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []), names: store.get('names', {}) };
 const K = 100 / (1025 * 9.81), TABS = {
-  day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
+  find: ['Find', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'], day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
   tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], map: ['Map', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
 };
 
@@ -60,47 +60,54 @@ function judge(code, p) {
 }
 // an installed site that already goes by this name
 function namesake(label, p) { const q = plainName(label).trim(); const s = q && S.info.sites.find(x => inst(x) && plainName(x.label).trim() === q); return s ? `There is already a site called ${s.label} in CCTBON (${s.site}, ${km(kmB(s, p))} away)` : ''; }
-const plainName = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-async function nameIt() {
-  const p = S.place; if (official(p)) return; const own = S.names[keyOf(p)];
-  try { S.ideas = await ask('names', { lat: p.lat, lon: p.lon, label: (own && own.label) || p.label, taken: Object.keys(S.names).filter(k => k !== keyOf(p)).map(k => S.names[k].code) }); } catch (e) { S.ideas = { country: '', list: [] }; }
+const PLAIN = { '\u00f8': 'o', '\u00e6': 'ae', '\u00f0': 'd', '\u00fe': 'th', '\u00df': 'ss', '\u0142': 'l', '\u0131': 'i', '\u0111': 'd' };
+const plainName = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\u00f8\u00e6\u00f0\u00fe\u00df\u0142\u0131\u0111]/g, c => PLAIN[c]);
+async function namesFor(p) {   // { name, ideas }: the name kept or suggested for a point, and other suggestions
+  if (official(p)) return { name: null, ideas: { country: '', list: [] } }; const own = S.names[keyOf(p)]; let ideas = { country: '', list: [] }, name = null;
+  try { ideas = await ask('names', { lat: p.lat, lon: p.lon, label: (own && own.label) || p.label, taken: Object.keys(S.names).filter(k => k !== keyOf(p)).map(k => S.names[k].code) }); } catch (e) { /* none */ }
   const now = own && installedAs(own.code), done = now && kmB(now, p) < 2;   // (the site itself, once CCTBON has it)
-  if (own && (!now || done)) { S.name = { ...own, kept: true }; if (own.label) p.label = own.label; } else {   // (a code kept earlier goes once CCTBON installs a site with it)
+  if (own && (!now || done)) { name = { ...own, kept: true }; if (own.label) p.label = own.label; } else {   // (a code kept earlier goes once CCTBON installs a site with it)
     if (own) { if (own.label) p.label = own.label; S.clash = `${own.code} is now ${now.label} in CCTBON. This site needs another name.`; toast(S.clash); }
-    if (S.ideas.list.length) S.name = { code: S.ideas.list[0].code, label: p.label || S.ideas.list[0].name };
+    if (ideas.list.length) name = { code: ideas.list[0].code, label: p.label || ideas.list[0].name };
   }
+  return { name, ideas };
 }
+async function nameIt() { const { name, ideas } = await namesFor(S.place); S.name = name; S.ideas = ideas; }
 const title = p => p.label || (S.name && S.name.label) || coord(p.lat, p.lon);
 const dateOf = d => dm(Date.parse(d) / 864e5) + ' ' + d.slice(0, 4);
-function editName(then) {
-  const p = S.place, d = $('dialog'), cur = S.name || { code: S.ideas.country, label: '' };
+function editName(then, at = { p: S.place, name: S.name, ideas: S.ideas }) {
+  const { p, ideas } = at, d = $('dialog'), cur = at.name || { code: ideas.country, label: '' };
   d.innerHTML = `<form method="dialog"><h2>Name this site</h2><p>CCTBON names: two letters for the country or territory and three for the place. It has to be the only one in the network.</p><div class="code"><input id="n1" maxlength="2" value="${esc(cur.code.slice(0, 2))}" aria-label="Country, two letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input id="n2" maxlength="3" value="${esc(cur.code.slice(2))}" aria-label="Place, three letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div><p id="n3" role="status"></p>` +
-    (S.ideas.list.length ? `<div class="chips">${S.ideas.list.map((o, i) => `<button type="button" class="btn" data-idea="${i}"><b>${esc(o.code)}</b><span>${esc(o.name)}${o.own ? '' : ', ' + km(o.km)}</span></button>`).join('')}</div>` : `<p>${S.info.names ? 'No place names nearby.' : 'For suggestions, load the newer data file (Site, Settings).'}</p>`) +
+    (ideas.list.length ? `<div class="chips">${ideas.list.map((o, i) => `<button type="button" class="btn" data-idea="${i}"><b>${esc(o.code)}</b><span>${esc(o.name)}${o.own ? '' : ', ' + km(o.km)}</span></button>`).join('')}</div>` : `<p>${S.info.names ? 'No place names nearby.' : 'For suggestions, load the newer data file (Site, Settings).'}</p>`) +
     `<label class="full">Name<input id="n4" value="${esc(p.label || cur.label || '')}" autocomplete="off"></label><p id="n7" class="warn" role="status" hidden></p><p class="small">Checked against the cctbon.org list of ${dateOf(S.info.listed)}.</p><div class="row"><button type="button" class="btn" id="n5">Cancel</button><button class="btn main" id="n6">Keep this name</button></div></form>`;
   const code = () => ($('n1').value + $('n2').value).trim().toLowerCase(), check = () => {
     const v = judge(code(), p), l = namesake($('n4').value, p); $('n3').textContent = v.no || v.warn || v.fine; $('n3').className = v.no ? 'bad' : v.warn ? 'warn' : 'ok'; $('n7').textContent = l; $('n7').hidden = !l;
     $('n6').disabled = !!v.no; $('n6').textContent = v.taken ? 'Code taken' : 'Keep this name'; d.querySelector('.code').classList.toggle('taken', !!v.taken); return !v.no;
   };
   for (const i of ['n1', 'n2', 'n4']) on($(i), 'input', check); check(); $('n5').onclick = () => d.close();
-  on(d.querySelector('form'), 'click', e => { const b = e.target.closest('[data-idea]'); if (!b) return; const o = S.ideas.list[+b.dataset.idea]; $('n1').value = o.code.slice(0, 2); $('n2').value = o.code.slice(2); $('n4').value = o.name; check(); });
-  d.querySelector('form').onsubmit = e => { if (!check()) return e.preventDefault(); keepName({ code: code(), label: $('n4').value.trim() }); if (then) then(); }; d.showModal(); document.activeElement.blur();
+  on(d.querySelector('form'), 'click', e => { const b = e.target.closest('[data-idea]'); if (!b) return; const o = ideas.list[+b.dataset.idea]; $('n1').value = o.code.slice(0, 2); $('n2').value = o.code.slice(2); $('n4').value = o.name; check(); });
+  d.querySelector('form').onsubmit = e => { if (!check()) return e.preventDefault(); keepName({ code: code(), label: $('n4').value.trim() }, p); if (then) then(); }; d.showModal(); document.activeElement.blur();
 }
-function keepName(v) {
+function keepName(v, p = S.place) {
   if (installedAs(v.code)) return;
-  const p = S.place; S.names[keyOf(p)] = v; store.set('names', S.names); S.name = { ...v, kept: true }; p.label = v.label || undefined;
-  for (const l of [S.recent, S.favs]) for (const x of l) if (same(x, p)) { x.label = p.label; x.own = v.code; } store.set('recent', S.recent); store.set('favs', S.favs); store.set('last', { q: S.recent[0], day: S.day }); drawHead(); draw(true);
+  S.names[keyOf(p)] = v; store.set('names', S.names); p.label = v.label || undefined;
+  for (const l of [S.recent, S.favs]) for (const x of l) if (same(x, p)) { x.label = p.label; x.own = v.code; } store.set('recent', S.recent); store.set('favs', S.favs); if (S.place && same(p, S.place)) { S.name = { ...v, kept: true }; S.place.label = p.label; store.set('last', { q: S.recent[0], day: S.day }); drawHead(); draw(true); }
 }
 
 function drawHead() {
   const p = S.place, fav = S.favs.some(f => same(f, p));
-  $('head').innerHTML = `<button class="ic" id="toPlaces" aria-label="Map and places"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button><button class="who" id="who"><h1>${esc(title(p))}</h1><p>${esc([codeOf(p) && codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'), coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
-  $('toPlaces').onclick = $('who').onclick = showPlaces;
+  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1><p>${esc([codeOf(p) && codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'), coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+  $('who').onclick = () => goTab('find');
   if ($('rename')) $('rename').onclick = () => editName();
   $('fav').onclick = () => {
     if (fav) S.favs = S.favs.filter(f => !same(f, p)); else if (!official(p) && !S.name?.kept) return editName(() => $('fav').onclick()); else S.favs.push({ ...S.recent[0] });
     store.set('favs', S.favs); drawHead();
   };
   $('tabs').innerHTML = Object.entries(TABS).map(([k, [n, s]]) => `<button data-tab="${k}" class="${k === S.tab ? 'on' : ''}" ${k === S.tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${s}</svg>${n}</button>`).join('');
+}
+function goTab(t) {
+  if (t === 'find') { if (S.tab !== 'find') S.back = S.tab; S.tab = t; drawHead(); return showPlaces(); }
+  S.tab = t; store.set('tab', t); hidePlaces(); drawHead(); draw();
 }
 function drawStrip() {
   $('strip').innerHTML = S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('');
@@ -217,7 +224,7 @@ async function exportPdf() {
 }
 
 function draw(keep) {
-  const m = $('main'), y = m.scrollTop;
+  if (S.tab === 'find') return; const m = $('main'), y = m.scrollTop;
   m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
@@ -255,30 +262,43 @@ function drag(el, f) { let id = null, q = null; const go = e => { q = e; if (!dr
 
 // ---------------------------------------------------------------- choosing a place
 let map; const placeRow = (s, right = '') => `<button class="pl" data-place='${esc(JSON.stringify({ site: s.site, label: s.label, lat: s.lat, lon: s.lon, tz: s.tz, country: s.country, status: s.status })).replace(/'/g, '&#39;')}'><i class="c" style="background:${colour(s.code)}"></i><span>${esc(s.label || coord(s.lat, s.lon))}<small>${esc([s.own || s.site, s.country, s.status === 'planned' ? 'planned' : '', s.code].filter(Boolean).join(', '))}</small></span><em>${esc(right)}</em></button>`;
-function showPlaces() { $('places').hidden = false; $('closePlaces').hidden = !S.place; map.resize(); if (S.place) { map.pick = S.place; map.go(S.place.lat, S.place.lon, Math.max(map.z, 7)); } sheetHome(); }
-function hidePlaces() { $('places').hidden = true; $('q').value = ''; $('q').blur(); }
+function showPlaces() {
+  $('places').classList.toggle('tabbed', !!S.place); $('places').style.bottom = (S.place ? $('tabs').offsetHeight : 0) + 'px'; $('places').hidden = false; map.resize(); if (S.place) { map.pick = S.place; map.go(S.place.lat, S.place.lon, Math.max(map.z, 7)); } endSearch();
+}
+function hidePlaces() { $('places').hidden = true; if (S.tab === 'find') S.tab = S.back || 'day'; endSearch(true); }
+// while typing, the results take the place of the map, above the keyboard
+function startSearch() { $('places').classList.add('typing'); $('closePlaces').hidden = false; search(); }
+function endSearch(quiet) { $('places').classList.remove('typing'); $('closePlaces').hidden = true; $('q').value = ''; $('q').blur(); if (!quiet) sheetHome(); }
+const nameRow = n => n ? `<p class="named"><span>${n.kept ? 'Your name' : 'Suggested name'}<b>${esc(n.code)}</b>${esc(n.label || '')}</span><button class="btn" id="nameIt">Change</button></p>` : '<p class="named"><span>No name yet</span><button class="btn" id="nameIt">Name it</button></p>';
 function sheetHome() {
-  const r = S.recent.filter(x => !S.favs.some(f => same(f, x))).slice(0, 4);
-  $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(s => placeRow(s)).join('') : '') + (r.length ? '<h3>Recent</h3>' + r.map(s => placeRow(s)).join('') : '') + (S.favs.length || r.length ? '' : '<h2>Choose a shore</h2><p>Tap the coast or a CCTBON site on the map, or search by name. Colours: tide types.</p>');
+  const r = S.recent.filter(x => !S.favs.some(f => same(f, x)) && !same(x, S.place)).slice(0, 4), p = S.place;
+  $('sheet').innerHTML = (p ? `<h3>Open now</h3><h2>${esc(title(p))}</h2><p>${esc([official(p) ? p.site : '', coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p>${official(p) ? '' : nameRow(S.name)}` : '') + (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(s => placeRow(s)).join('') : '') + (r.length ? '<h3>Recent</h3>' + r.map(s => placeRow(s)).join('') : '') + (p ? '' : S.favs.length || r.length ? '' : '<h2>Choose a shore</h2><p>Tap the coast or a CCTBON site on the map, or type its name above. Colours: tide types.</p>');
+  $('sheet').scrollTop = 0; if (p && $('nameIt')) $('nameIt').onclick = () => editName(sheetHome);
+}
+// the name of a place chosen but not open yet, under its details
+async function nameInSheet(q) {
+  if (official(q)) return; const at = { p: q, ...await namesFor(q) }; if (map.pick !== q || !$('nameBox')) return;
+  $('nameBox').innerHTML = nameRow(at.name); $('nameIt').onclick = () => editName(() => nameInSheet(q), at);
 }
 async function tapped(t) {
-  if (t.site) { const s = t.site; map.pick = s; map.draw(); $('sheet').innerHTML = `<h2>${esc(s.label)}</h2><p>${esc([s.site, s.country, inst(s) ? 'installed' : 'planned', s.code ? 'tide type ' + s.code : 'no tide type'].filter(Boolean).join(', '))}</p>${s.range !== null ? `<p>Mean daily range ${s.range.toFixed(1)} m</p>` : ''}<div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(s); return; }
+  endSearch(true);
+  if (t.site) { const s = t.site; map.pick = s; map.draw(); $('sheet').innerHTML = `<h2>${esc(s.label)}</h2><p>${esc([s.site, s.country, inst(s) ? 'installed' : 'planned', s.code ? 'tide type ' + s.code : 'no tide type'].filter(Boolean).join(', '))}</p>${s.range !== null ? `<p>Mean daily range ${s.range.toFixed(1)} m</p>` : ''}<div id="nameBox"></div><div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(s); return nameInSheet(s); }
   // a finger far out is only as good as the zoom: the shore nearest to the tap is what was meant
   const fromMap = !t.exact, reach = fromMap ? Math.min(400, Math.max(10, 45 * 40075 * Math.cos(t.lat * Math.PI / 180) / map.scale)) : 60, s = await ask('shore', { lat: t.lat, lon: t.lon, reach });
   if (!s) { map.pick = null; map.draw(); $('sheet').innerHTML = '<h2>No coast here</h2><p>Tap closer to the shore.</p>'; return; }
   const own = { lat: +t.lat.toFixed(5), lon: +t.lon.toFixed(5) }, shore = { lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) }, off = s.km > 0.15;
   const show = async moved => {
     const q = moved ? shore : own, n = await ask('near', q); map.pick = q; if (moved && s.km > 0.5 && map.z < 10) map.go(q.lat, q.lon, 10.5); else map.draw();
-    $('sheet').innerHTML = `<h2>${coord(q.lat, q.lon)}</h2>` + (n ? `<p>${esc([legend('group', n.code[0])?.name, 'tide type ' + n.code].filter(Boolean).join(', '))}</p>` : '<p>No tide data within 60 km</p>') + `<p>${moved ? `Moved to the nearest shore, ${km(s.km)} from your ${fromMap ? 'tap' : 'point'}. Tap the map again to correct it.` : off ? `${km(s.km)} from the shore` : 'On the shore'}</p>` +
+    $('sheet').innerHTML = `<h2>${coord(q.lat, q.lon)}</h2>` + (n ? `<p>${esc([legend('group', n.code[0])?.name, 'tide type ' + n.code].filter(Boolean).join(', '))}</p>` : '<p>No tide data within 60 km</p>') + `<p>${moved ? `Moved to the nearest shore, ${km(s.km)} from your ${fromMap ? 'tap' : 'point'}. Tap the map again to correct it.` : off ? `${km(s.km)} from the shore` : 'On the shore'}</p><div id="nameBox"></div>` +
       `<div class="row">${off ? `<button class="btn" id="other">${moved ? 'Use my exact point' : 'Move to the shore'}</button>` : ''}${n ? '<button class="btn main" id="openIt">Open</button>' : ''}</div>`;
-    if (n) $('openIt').onclick = () => openPlace(q); if (off) $('other').onclick = () => show(!moved);
+    if (n) $('openIt').onclick = () => openPlace(q); if (off) $('other').onclick = () => show(!moved); await nameInSheet(q);
   };
   await show(off && fromMap);
 }
 function search() {
-  const s = $('q').value.trim(), plain = plainName; if (!s) return sheetHome();
+  const s = $('q').value.trim(), plain = plainName; if (!s) { const k = S.info.sites.filter(inst).sort((a, b) => a.label.localeCompare(b.label)); $('sheet').innerHTML = `<h3>${k.length} installed CCTBON sites</h3>` + k.map(x => placeRow(x)).join(''); return; }
   const c = s.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[,;\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWO])?$/i);
-  if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { map.go(lat, lon, 9.5); return tapped({ lat, lon, exact: true }); } }
+  if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { $('sheet').innerHTML = `<h3>Position</h3><button class="pl" id="goTo"><span>${coord(lat, lon)}<small>Show on the map</small></span></button>`; $('goTo').onclick = () => { map.go(lat, lon, 9.5); tapped({ lat, lon, exact: true }); }; return; } }
   const k = plain(s), score = x => { const l = plain(x.label), i = plain(x.site); return i === k ? 0 : l.startsWith(k) || i.startsWith(k) ? 1 : l.split(/[\s-]/).some(w => w.startsWith(k)) ? 2 : l.includes(k) || i.includes(k) ? 3 : plain(x.country || '') === k ? 4 : 9; };
   const r = S.info.sites.map(x => [score(x) + (inst(x) ? 0 : 0.5), x]).filter(v => v[0] < 9).sort((a, b) => a[0] - b[0] || a[1].label.localeCompare(b[1].label)).slice(0, 30);
   $('sheet').innerHTML = r.length ? '<h3>CCTBON sites</h3>' + r.map(v => placeRow(v[1])).join('') : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>';
@@ -308,7 +328,7 @@ async function begin(info) {
   showPlaces();
 }
 function events() {
-  on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; S.tab = b.dataset.tab; store.set('tab', S.tab); drawHead(); draw(); });
+  on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (b) goTab(b.dataset.tab); });
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
@@ -323,7 +343,7 @@ function events() {
   let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });
   on($('sheet'), 'click', e => { const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
-  on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') $('q').blur(); }); $('closePlaces').onclick = hidePlaces;
+  on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') { $('q').blur(); if ($('goTo')) $('goTo').click(); } }); on($('q'), 'focus', startSearch); $('closePlaces').onclick = () => endSearch();
   $('gps').onclick = () => { if (!navigator.geolocation) return toast('This phone gives no position.'); busy(new Promise(r => navigator.geolocation.getCurrentPosition(p => { const { latitude: lat, longitude: lon } = p.coords; map.me = { lat, lon }; map.go(lat, lon, 10); tapped({ lat, lon }); r(); }, () => { toast('No position. Allow location for this app in Settings.'); r(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }))); };
   on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { map.draw(); if (S.tab === 'map' && $('near')) drawMaps(); });
 }
