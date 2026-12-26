@@ -43,7 +43,7 @@ class Data {
     for (const [km, i] of this.near(q.lat, q.lon, 60)) {
       const c = await this.constants(i); if (!c) continue;
       const [plat, plon] = this.pos(i), code = this.head.levels[this.code[i]], v = {}; for (const k in this.values) v[k] = this.value(k, i);
-      return { ...q, i, km, plat, plon, c, code, v, doubtful: (this.flag[i] & 2) > 0, tz: q.tz || this.head.tz[this.tz[i]], weather: this.weatherAt(plat, plon) };
+      return { ...q, i, km, plat, plon, c, code, v, doubtful: (this.flag[i] & 2) > 0, tz: zoneAt(plat, plon, q.tz || this.head.tz[this.tz[i]]), weather: this.weatherAt(plat, plon) };
     }
     return null;
   }

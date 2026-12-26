@@ -222,7 +222,7 @@ function fieldDay(tides, place, clock, L, day, below, shift, reach = 30) {
   const span = w => w && w.map(t => clock.local(t));
   const days = [];
   for (let d = day - reach; d <= day + reach; d++) { const e = best(d); days.push(e ? { day: d, local: e.local, h: e.h, light: e.light, lowerThan: lowerThan(L, e.h), work: Math.abs(d - day) <= 7 ? span(work(e, L.mid)) : undefined } : { day: d }); }
-  const low = best(day), out = { day, any, days, low: null };
+  const low = best(day), out = { day, any, days, low: null, utc: [0, 1].map(k => clock.offset(clock.instant((day + k) * DAY)) / 3600) };   // utc: hours ahead of UTC as the day starts and ends
   // the water through the day, by its local clock
   const cut = (d0, d1, every) => { const v = []; for (let l = d0 * DAY; l <= d1 * DAY; l += every) { const t = clock.instant(l); v.push([l, interp(h, ta, step, t)]); } return v; };
   out.curve = cut(day, day + 1, 300);

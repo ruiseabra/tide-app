@@ -1,6 +1,6 @@
 // Keeps the data file (in the app's private storage) and does the calculations, away from the page.
 'use strict';
-importScripts('calc.js', 'data.js', 'names.js');
+importScripts('zones.js', 'calc.js', 'data.js', 'names.js');
 const FILE = 'tides.ctd', LIST = 'sites.json';   // the list: CCTBON sites newer than those in the data file
 let data = null, now = null;   // now: the place in use, with its long-term numbers
 const root = () => navigator.storage.getDirectory();
@@ -41,7 +41,7 @@ const jobs = {
     const key = [p.lat, p.lon, p.tz, below].join(), kept = now && now.key === key ? now.kept : {}, clock = new Calc.Clock(p.tz), L = kept[any] ||= Calc.longTerm(data.tides, p, clock, below, data.head.years, any);
     now = { p, clock, L, below, key, kept };
     const { c, ...show } = p, { sorted, dayLows, ...long } = L;
-    return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
+    show.tz = clock.tz; return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
   },
   day({ day, shift }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift); },
   near({ lat, lon }) {
