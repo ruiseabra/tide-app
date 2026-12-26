@@ -296,12 +296,14 @@ async function tapped(t) {
   await show(off && fromMap);
 }
 function search() {
-  const s = $('q').value.trim(), plain = plainName; if (!s) { const k = S.info.sites.filter(inst).sort((a, b) => a.label.localeCompare(b.label)); $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(x => placeRow(x)).join('') : '') + `<h3>${k.length} installed CCTBON sites</h3>` + k.map(x => placeRow(x)).join(''); return; }
+  // nearest first, from the middle of the map: the open site, the phone's position after its button, or wherever the map was moved
+  const [lon, lat] = map.world(map.w / 2, map.h / 2), far = x => kmB({ lat, lon }, x), near = l => l.map(x => [far(x), x]).sort((a, b) => a[0] - b[0]), rows = l => l.map(([d, x]) => placeRow(x, km(d))).join('');
+  const s = $('q').value.trim(), plain = plainName; if (!s) { const here = S.place && kmB({ lat, lon }, S.place) < 1, me = map.me && kmB({ lat, lon }, map.me) < 1; $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + rows(near(S.favs)) : '') + `<h3>Installed sites, nearest to ${me ? 'you' : here ? esc(title(S.place)) : 'the middle of the map'} first</h3>` + rows(near(S.info.sites.filter(x => inst(x) && !(here && same(x, S.place))))); return; }
   const c = s.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[,;\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWO])?$/i);
   if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { $('sheet').innerHTML = `<h3>Position</h3><button class="pl" id="goTo"><span>${coord(lat, lon)}<small>Show on the map</small></span></button>`; $('goTo').onclick = () => { map.go(lat, lon, 9.5); tapped({ lat, lon, exact: true }); }; return; } }
   const k = plain(s), score = x => { const l = plain(x.label), i = plain(x.site); return i === k ? 0 : l.startsWith(k) || i.startsWith(k) ? 1 : l.split(/[\s-]/).some(w => w.startsWith(k)) ? 2 : l.includes(k) || i.includes(k) ? 3 : plain(x.country || '') === k ? 4 : 9; };
-  const r = S.info.sites.map(x => [score(x) + (inst(x) ? 0 : 0.5), x]).filter(v => v[0] < 9).sort((a, b) => a[0] - b[0] || a[1].label.localeCompare(b[1].label)).slice(0, 30);
-  $('sheet').innerHTML = r.length ? '<h3>CCTBON sites</h3>' + r.map(v => placeRow(v[1])).join('') : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>';
+  const r = S.info.sites.map(x => [score(x) + (inst(x) ? 0 : 0.5), x]).filter(v => v[0] < 9).sort((a, b) => a[0] - b[0] || far(a[1]) - far(b[1])).slice(0, 30);
+  $('sheet').innerHTML = r.length ? '<h3>CCTBON sites</h3>' + rows(r.map(v => [far(v[1]), v[1]])) : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>';
 }
 
 // ---------------------------------------------------------------- start
