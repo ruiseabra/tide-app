@@ -13,6 +13,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
+<script>
+// before anything is drawn: dark when the phone is dark, unless the user keeps the app light
+function setLook() { let light = false; try { light = JSON.parse(localStorage.settings).light; } catch (e) { } document.documentElement.classList.toggle('dark', !light && matchMedia('(prefers-color-scheme: dark)').matches); }
+setLook();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
