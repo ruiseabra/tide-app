@@ -96,7 +96,7 @@ function keepName(v, p = S.place) {
 
 function drawHead() {
   const p = S.place, fav = S.favs.some(f => same(f, p));
-  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1><p>${esc([codeOf(p) && codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'), coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1>${codeOf(p) ? `<p class="cd">${esc(codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'))}</p>` : ''}<p>${esc(coord(p.lat, p.lon))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
   $('who').onclick = () => goTab('find');
   if ($('rename')) $('rename').onclick = () => editName();
   $('fav').onclick = () => {
@@ -207,7 +207,7 @@ async function makePdf() {
   const p = S.place, box = $('paper'), code = codeOf(p) || 'site', name = `${code}_${iso(S.day)}.pdf`, head = t => `<h2 class="sec">${esc(t)}</h2>`, seg = S.seg, c = S.D.around, lo = Math.min(...c.map(v => v[1])), hi = Math.max(...c.map(v => v[1])), X = v => (v[0] - c[0][0]) / (c[c.length - 1][0] - c[0][0]) * 390, Y = v => 50 - (v - lo) / (hi - lo) * 42;
   S.paper = true; let h;
   try {
-    h = `<div class="top"><h1>${esc(title(p))}</h1><p>${esc([code, coord(p.lat, p.lon)].join(', '))}</p><p>Compared with the tides of ${S.L.years.join('\u2013')}</p></div><svg class="wave" viewBox="0 0 390 56"><path class="w1" d="${path(c.map(v => [X(v), Y(v[1])]))}L390 56L0 56Z"/><path class="w2" d="${path(c.map(v => [X(v), Y(v[1])]))}"/>${S.D.low ? dot(X([S.D.low.local]), Y(S.D.low.h)) : ''}</svg><div class="pic"></div>` +
+    h = `<div class="top"><h1>${esc(title(p))}</h1><p><b>${esc(code)}</b></p><p>${esc(coord(p.lat, p.lon))}</p><p>Compared with the tides of ${S.L.years.join('\u2013')}</p></div><svg class="wave" viewBox="0 0 390 56"><path class="w1" d="${path(c.map(v => [X(v), Y(v[1])]))}L390 56L0 56Z"/><path class="w2" d="${path(c.map(v => [X(v), Y(v[1])]))}"/>${S.D.low ? dot(X([S.D.low.local]), Y(S.D.low.h)) : ''}</svg><div class="pic"></div>` +
       head(`Field day: ${longDay(S.day)}`) + (S.hpa !== null ? `<p class="hpa">Heights and hours for ${S.hpa} hPa (usual here: ${Math.round(usualHpa())})</p>` : '') + VIEWS.day() + head('Mid-shore') + VIEWS.mid(); S.seg = 'near'; h += head('Around the field day') + VIEWS.tides() + head('Where to put the logger') + VIEWS.logger(); S.seg = 'long'; h += head('Long term') + VIEWS.tides() + head('Tide type and site') + VIEWS.site();
   } finally { S.paper = false; S.seg = seg; }
   box.innerHTML = h; for (const e of box.querySelectorAll('button')) { const d = document.createElement('div'); d.className = e.className; d.innerHTML = e.innerHTML; e.replaceWith(d); }
@@ -296,7 +296,7 @@ async function tapped(t) {
   await show(off && fromMap);
 }
 function search() {
-  const s = $('q').value.trim(), plain = plainName; if (!s) { const k = S.info.sites.filter(inst).sort((a, b) => a.label.localeCompare(b.label)); $('sheet').innerHTML = `<h3>${k.length} installed CCTBON sites</h3>` + k.map(x => placeRow(x)).join(''); return; }
+  const s = $('q').value.trim(), plain = plainName; if (!s) { const k = S.info.sites.filter(inst).sort((a, b) => a.label.localeCompare(b.label)); $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(x => placeRow(x)).join('') : '') + `<h3>${k.length} installed CCTBON sites</h3>` + k.map(x => placeRow(x)).join(''); return; }
   const c = s.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[,;\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWO])?$/i);
   if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { $('sheet').innerHTML = `<h3>Position</h3><button class="pl" id="goTo"><span>${coord(lat, lon)}<small>Show on the map</small></span></button>`; $('goTo').onclick = () => { map.go(lat, lon, 9.5); tapped({ lat, lon, exact: true }); }; return; } }
   const k = plain(s), score = x => { const l = plain(x.label), i = plain(x.site); return i === k ? 0 : l.startsWith(k) || i.startsWith(k) ? 1 : l.split(/[\s-]/).some(w => w.startsWith(k)) ? 2 : l.includes(k) || i.includes(k) ? 3 : plain(x.country || '') === k ? 4 : 9; };

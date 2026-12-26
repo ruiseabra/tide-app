@@ -1,5 +1,5 @@
 // Keeps the app's own files on the phone, so that it opens without internet. VERSION is set by tools/build.sh.
-const VERSION = 'f638ebdbf2', FILES = ['./', 'style.css', 'ui.js', 'map.js', 'charts.js', 'worker.js', 'calc.js', 'data.js', 'names.js', 'pdf.js', 'satellite.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = '63df81c525', FILES = ['./', 'style.css', 'ui.js', 'map.js', 'charts.js', 'worker.js', 'calc.js', 'data.js', 'names.js', 'pdf.js', 'satellite.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('message', e => { if (e.data === 'update') self.skipWaiting(); });

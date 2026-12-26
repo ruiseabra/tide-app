@@ -90,3 +90,4 @@ dialog .warn{color:#8a5200;font-weight:600}dialog .small{font-size:12px;margin:1
 #tabs button{font-size:10.5px;letter-spacing:-.01em;min-width:0}
 #places.tabbed #sheet{padding-bottom:12px}#places.tabbed.typing #sheet{padding-bottom:55vh}
 #tabs button{white-space:nowrap}@media (max-width:350px){#tabs button{font-size:9.5px}}
+#head .cd{font-size:15px;font-weight:600;opacity:1}#head p+p{margin-top:0}
