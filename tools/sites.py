@@ -1,4 +1,4 @@
-"""The list of CCTBON sites that the app gets with Site, Settings, CCTBON sites, Update: docs/sites.json, a copy of the
+"""The list of CCTBON sites that the app gets with Settings (the gear), CCTBON sites, Update: docs/sites.json, a copy of the
    public registry on cctbon.org. python3 tools/sites.py cctbon_sites.csv docs/sites.json
    (cctbon_sites.csv: from the package tidescape, data-raw/cctbon_sites.R)"""
 import sys, csv, json, datetime

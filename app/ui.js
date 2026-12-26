@@ -111,7 +111,8 @@ function keepName(v, p = S.place) {
 
 function drawHead() {
   const p = S.place, fav = S.favs.some(f => same(f, p));
-  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1>${codeOf(p) ? `<p class="cd">${esc(codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'))}</p>` : ''}<p>${esc(coord(p.lat, p.lon))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1>${codeOf(p) ? `<p class="cd">${esc(codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'))}</p>` : ''}<p>${esc(coord(p.lat, p.lon))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button><button class="ic" id="gear" aria-pressed="${S.tab === 'settings'}" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.88-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.88 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>`;
+  $('gear').onclick = settings;
   $('who').onclick = () => goTab('find');
   if ($('rename')) $('rename').onclick = () => editName();
   $('fav').onclick = () => {
@@ -121,8 +122,13 @@ function drawHead() {
   $('tabs').innerHTML = Object.entries(TABS).map(([k, [n, s]]) => `<button data-tab="${k}" class="${k === S.tab ? 'on' : ''}" ${k === S.tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${s}</svg>${n}</button>`).join('');
 }
 function goTab(t) {
-  if (t === 'find') { if (S.tab !== 'find') S.back = S.tab; S.tab = t; drawHead(); return showPlaces(); }
+  if (t === 'find') { if (!['find', 'settings'].includes(S.tab)) S.back = S.tab; S.tab = t; drawHead(); return showPlaces(); }
   S.tab = t; store.set('tab', t); hidePlaces(); drawHead(); draw();
+}
+// the settings, over the tab in use; the same button closes them, where the tab was left
+function settings() {
+  if (S.tab === 'settings') { goTab(S.back); $('main').scrollTop = S.backY; return; }
+  S.back = S.tab; S.backY = $('main').scrollTop; S.tab = 'settings'; drawHead(); draw();
 }
 function drawStrip() {
   $('strip').innerHTML = S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('');
@@ -184,8 +190,15 @@ const VIEWS = {
       (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
       card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
       card('What CCTBON already covers', `Mean daily range (m) by latitude, installed sites; yellow: this one. ${sameType} of ${typed.length} have this tide type`, Charts.coverage(info.sites, p)) +
-      (S.paper ? '' : card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set wide"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">${[[false, 'Follow phone'], [true, 'Always light']].map(([k, n]) => `<button data-light="${k}" class="${!!S.set.light === k ? 'on' : ''}" aria-pressed="${!!S.set.light === k}">${n}</button>`).join('')}</div></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div><div class="set"><span>CCTBON sites<br><small class="lead2">${info.sites.filter(inst).length} installed, ${info.sites.filter(s => !inst(s)).length} planned, list of ${dateOf(info.listed)}</small></span><button class="btn" id="newSites">Update</button></div>`)) +
-      `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. ${S.paper ? '' : 'Private use: don\u2019t pass the data file on.'} Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Place names: GeoNames (CC BY 4.0). Not for navigation.</p>`;
+      (S.paper ? `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Place names: GeoNames (CC BY 4.0). Not for navigation.</p>` : '');
+  },
+  // for the whole app, whatever the site (the gear at the top)
+  settings() {
+    const { info } = S;
+    return card('For the whole app', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set wide"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">${[[false, 'Follow phone'], [true, 'Always light']].map(([k, n]) => `<button data-light="${k}" class="${!!S.set.light === k ? 'on' : ''}" aria-pressed="${!!S.set.light === k}">${n}</button>`).join('')}</div></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div><div class="set"><span>CCTBON sites<br><small class="lead2">${info.sites.filter(inst).length} installed, ${info.sites.filter(s => !inst(s)).length} planned, list of ${dateOf(info.listed)}</small></span><button class="btn" id="newSites">Update</button></div>`) +
+      card('Where the data come from', '', '<dl>' + fact('Tides', 'FES2022b', 'Generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO') + fact('Tide types', 'tidescape', `From the tides of ${info.years.join('\u2013')}`) +
+        fact('Weather and waves', 'ERA5 and WAVERYS', `Copernicus, means of ${info.years.join('\u2013')}`) + fact('Sites', 'CCTBON', 'Public list of cctbon.org') + fact('Coastline', 'GSHHG') + fact('Place names', 'GeoNames', 'CC BY 4.0') + fact('Time zones', 'OpenStreetMap', 'And the phone\u2019s own clock rules') + fact('Satellite pictures', 'Esri', 'Maxar, Earthstar Geographics and the GIS User Community') +
+        '</dl>') + '<p class="foot">Private use: don\u2019t pass the data file on. Not for navigation.</p>';
   }
 };
 const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
@@ -241,6 +254,8 @@ async function exportPdf() {
 
 function draw(keep) {
   if (S.tab === 'find') return; const m = $('main'), y = m.scrollTop;
+  const back = $('strip').hidden && S.tab !== 'settings'; $('strip').hidden = S.tab === 'settings'; if (back) drawStrip();
+  if (S.tab === 'settings') { m.innerHTML = '<div class="day"><span>Settings</span><button id="done">Done</button></div>' + VIEWS.settings(); m.scrollTop = keep ? y : 0; return; }
   m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div><p class="tz">${esc(zone())}</p>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
@@ -352,7 +367,7 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') settings(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
@@ -360,7 +375,7 @@ function events() {
     if (t.id === 'below') { S.set.below = +t.value; store.set('settings', S.set); await openPlace(S.recent[0], S.day); }
   });
   // swipe sideways to the next or previous day
-  let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && S.tab !== 'settings' && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });
   on($('sheet'), 'click', e => { const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
   on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') { $('q').blur(); if ($('goTo')) $('goTo').click(); } }); on($('q'), 'focus', startSearch); $('closePlaces').onclick = () => endSearch();
