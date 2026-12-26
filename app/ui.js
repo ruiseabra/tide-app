@@ -4,8 +4,8 @@ const $ = id => document.getElementById(id), on = (e, t, f) => e.addEventListene
 const store = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) { } } };
 const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []), names: store.get('names', {}) };
 const K = 100 / (1025 * 9.81), TABS = {
-  find: ['Find', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'], day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
-  tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], map: ['Map', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
+  find: ['Find', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>'], day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
+  tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], map: ['Map', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18"/>']
 };
 
 // ---------------------------------------------------------------- worker
@@ -89,6 +89,13 @@ async function namesFor(p) {   // { name, ideas }: the name kept or suggested fo
 }
 async function nameIt() { const { name, ideas } = await namesFor(S.place); S.name = name; S.ideas = ideas; }
 const title = p => p.label || (S.name && S.name.label) || coord(p.lat, p.lon);
+// how long a CCTBON site has been monitored
+const longSince = d => { const n = S.today - Date.parse(d) / 864e5, y = (n / 365.25).toFixed(1).replace('.0', ''), m = Math.round(n / 30.44); return n >= 365 ? `${y} year${y === '1' ? '' : 's'}` : m >= 1 ? `${m} month${m === 1 ? '' : 's'}` : `${Math.max(0, n)} days`; };
+function monitored(p) {
+  const s = p.site && S.info.sites.find(x => x.site === p.site); if (!s || inst(s) && !s.since) return '';
+  if (!inst(s)) return card('CCTBON monitoring', '', '<p class="lead2">Planned site, not monitored yet</p>');
+  return card('CCTBON monitoring', '', `<p class="big"><small>Since </small>${dateOf(s.since)}</p><p class="lead2">${longSince(s.since)} until today. ${s.last ? 'Last download: ' + dateOf(s.last) : 'No download recorded on cctbon.org'}</p>`);
+}
 const dateOf = d => dm(Date.parse(d) / 864e5) + ' ' + d.slice(0, 4);
 function editName(then, at = { p: S.place, name: S.name, ideas: S.ideas }) {
   const { p, ideas } = at, d = $('dialog'), cur = at.name || { code: ideas.country, label: '' };
@@ -185,7 +192,7 @@ const VIEWS = {
     const t = (tr, l, here) => { const x = legend(tr, l); return x ? `<div class="trait"><b>${l}</b><div><h3>${esc(x.name)}</h3><p>${esc(x.description)}</p>${here ? `<p class="here">Here: ${esc(here)}</p>` : ''}</div></div>` : ''; };
     const letters = [...main.slice(1)].map(l => legend('range', l) ? t('range', l, v.range.toFixed(1) + ' m') : t('waves', l, v.rtr !== null ? v.rtr.toFixed(1) + ' times' : '')).join('');
     const others = info.sites.filter(s => inst(s) && !same(s, p)), typed = others.filter(s => s.code), near = others.map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 4), sameType = typed.filter(s => s.code === c).length;
-    return card(`Tide type ${c}`, '', t('group', c[0], u !== null ? 'about ' + h2(u) + ' solar time' : '') + letters + [...suf].map(l => t('suffix', l)).join('') + `<p class="lead2" style="margin-top:12px">${v.weather_ratio !== null ? `Air pressure alone can move the water about ${(v.weather_ratio * v.range / 2).toFixed(1)} m up or down.` : ''} ${p.doubtful ? 'The tide model is known to be unreliable here: check with a tide table.' : ''}</p>`) +
+    return monitored(p) + card(`Tide type ${c}`, '', t('group', c[0], u !== null ? 'about ' + h2(u) + ' solar time' : '') + letters + [...suf].map(l => t('suffix', l)).join('') + `<p class="lead2" style="margin-top:12px">${v.weather_ratio !== null ? `Air pressure alone can move the water about ${(v.weather_ratio * v.range / 2).toFixed(1)} m up or down.` : ''} ${p.doubtful ? 'The tide model is known to be unreliable here: check with a tide table.' : ''}</p>`) +
       card('About the site', '', '<dl>' + (codeOf(p) ? fact('Site name', codeOf(p), official(p) ? '' : installedAs(S.name.code) ? 'Now installed in CCTBON' : S.name.kept ? 'Your choice, not in CCTBON yet' : 'Suggested, not in CCTBON yet') : '') + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, zone()]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + (S.paper ? '' : `<div class="row">${official(p) ? '' : '<button class="btn" id="rename2">Change name</button>'}<a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`)) +
       (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
       card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
@@ -353,6 +360,7 @@ async function loadData(file) {
 }
 async function begin(info) {
   S.info = info; $('welcome').hidden = true; map.setup(info, await ask('pixels'));
+  if (!info.sites.some(x => x.since)) ask('sites').then(({ info }) => { S.info = info; map.sites = info.sites; if (S.D && S.tab === 'site') draw(true); }).catch(() => { });   // (the data file's own list has no dates; offline, the next time)
   const last = store.get('last'), given = new URLSearchParams(location.search);   // ?lat=..&lon=..&day=2030-06-15, or ?site=ptcor
   const day = given.get('day') ? Date.parse(given.get('day')) / 864e5 : undefined, s = given.get('site') && info.sites.find(x => x.site === given.get('site'));
   if (location.search) history.replaceState(null, '', location.pathname);
