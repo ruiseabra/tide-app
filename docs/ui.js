@@ -5,7 +5,7 @@ const store = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; 
 const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []), names: store.get('names', {}) };
 const K = 100 / (1025 * 9.81), TABS = {
   day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
-  tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
+  tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], map: ['Map', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
 };
 
 // ---------------------------------------------------------------- worker
@@ -126,6 +126,12 @@ const VIEWS = {
     return (S.paper ? '' : card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>')) + card('By height', 'From the middle of the mid-shore. Longest: in a row in a usual year, without waves', table(['Height', 'Under water', 'Longest dry', 'Longest wet'], rows)) +
       card('Hours in the sun, by month', 'Mean hours a day out of the water with the sun up. Dashed: this month', Charts.sunHours(L, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
   },
+  map() {
+    const p = S.place, at = `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+    return card('Nearest CCTBON sites', 'Coast coloured by tide type', '<div class="pic" id="near"></div>') +
+      SHOTS.map(([id, name, m]) => card(name, `${m >= 1000 ? m / 1000 + ' km' : m + ' m'} across, north up`, `<div class="pic" id="${id}"></div>`)).join('') +
+      `<div class="row"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at}&zoom=17&basemap=satellite">Google Maps satellite</a></div><p class="foot">Satellite pictures: Esri, Maxar, Earthstar Geographics and the GIS User Community. They need internet and may be some years old.</p>`;
+  },
   site() {
     const { place: p, info } = S, v = p.v, c = p.code, [main, suf = ''] = c.split('-'), m = dt(S.day * 86400).getUTCMonth(), w = p.weather, u = usualHour(), h2 = h => { const x = Math.round(h * 60); return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
     const t = (tr, l, here) => { const x = legend(tr, l); return x ? `<div class="trait"><b>${l}</b><div><h3>${esc(x.name)}</h3><p>${esc(x.description)}</p>${here ? `<p class="here">Here: ${esc(here)}</p>` : ''}</div></div>` : ''; };
@@ -144,6 +150,16 @@ const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * 
 const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
 const noLow = () => card('No daytime low tide', '', `<p class="lead2">No low tide comes in daylight at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
+// ---------------------------------------------------------------- the map tab
+const SHOTS = [['satNear', 'Satellite, close', 500], ['satFar', 'Satellite, far', 12000]];
+const nearMap = (w, h, look) => { const p = S.place; return TideMap.still(map, look, w, h, S.info.sites.filter(s => inst(s) && !same(s, p)).map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 3).map(s => ({ ...s, label: `${s.label}, ${km(s.km)}` })), p); };
+// pictures are kept while the place, the width and the light stay the same, so that changing day doesn't fetch them again
+async function drawMaps() {
+  const p = S.place, w = Math.floor($('near').clientWidth), key = [p.lat, p.lon, w, matchMedia('(prefers-color-scheme: dark)').matches].join(); if (!S.maps || S.maps.key !== key) S.maps = { key }; const M = S.maps;
+  for (const [id, , m] of SHOTS) { const add = () => { M[id] = satellite(p.lat, p.lon, w, w, m, n => { if (n) return; const b = M[id]; M[id] = null; b.innerHTML = '<p>No satellite picture now. It needs internet.</p><button class="btn">Try again</button>'; b.querySelector('button').onclick = () => { add(); b.replaceWith(M[id]); }; }); M[id].setAttribute('aria-label', `Satellite picture, ${m} m across`); }; if (!M[id]) add(); $(id).append(M[id]); }
+  M.near ||= nearMap(w, Math.round(w * 0.8)); const c = await M.near; if (S.maps === M && $('near')) $('near').replaceChildren(c);
+}
+
 // ---------------------------------------------------------------- the long plot, as a PDF for the records
 function paperShore() {
   const { D, L } = S, l = D.low, w = (l ? l.h : 0) - (l ? shift() : 0), a = L.lower - w, b = L.upper - w;
@@ -158,8 +174,7 @@ async function makePdf() {
   } finally { S.paper = false; S.seg = seg; }
   box.innerHTML = h; for (const e of box.querySelectorAll('button')) { const d = document.createElement('div'); d.className = e.className; d.innerHTML = e.innerHTML; e.replaceWith(d); }
   try {
-    const near = S.info.sites.filter(s => inst(s) && !same(s, p)).map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 3).map(s => ({ ...s, label: `${s.label}, ${km(s.km)}` }));
-    box.querySelector('.pic').append(await TideMap.still(map, box, 390, 290, near, p));
+    box.querySelector('.pic').append(await nearMap(390, 290, box));
     const f = new Pdf(); f.page(box); return new File([await f.blob(`${title(p)}, ${longDay(S.day)}`)], name, { type: 'application/pdf' });
   } finally { box.innerHTML = ''; }
 }
@@ -175,7 +190,7 @@ function draw(keep) {
   m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Undo</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
-  if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
+  if (S.tab === 'map') drawMaps(); if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
 }
 
 // the shore as the water moves: drag along the day
@@ -265,7 +280,7 @@ function events() {
   on($('sheet'), 'click', e => { const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
   on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') $('q').blur(); }); $('closePlaces').onclick = hidePlaces;
   $('gps').onclick = () => { if (!navigator.geolocation) return toast('This phone gives no position.'); busy(new Promise(r => navigator.geolocation.getCurrentPosition(p => { const { latitude: lat, longitude: lon } = p.coords; map.me = { lat, lon }; map.go(lat, lon, 10); tapped({ lat, lon }); r(); }, () => { toast('No position. Allow location for this app in Settings.'); r(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }))); };
-  on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => map.draw());
+  on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { map.draw(); if (S.tab === 'map' && $('near')) drawMaps(); });
 }
 async function updates() {
   if (!('serviceWorker' in navigator)) return; let asked = false; on(navigator.serviceWorker, 'controllerchange', () => { if (asked) location.reload(); });
