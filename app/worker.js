@@ -26,12 +26,14 @@ const jobs = {
     } catch (e) { w.truncate(0); throw e; } finally { w.close(); }
     return jobs.open();
   },
-  async sites({ file }) {
-    let t, l; try { t = await file.text(); l = JSON.parse(t); } catch (e) { l = null; }
-    if (!l || l.type !== 'cctbon-sites' || !Array.isArray(l.sites) || l.sites.length < 100 || !l.sites.every(s => s.site && s.label && Number.isFinite(s.lat) && Number.isFinite(s.lon))) throw new Error('This is not a list of CCTBON sites.');
-    if (l.date < data.listed) throw new Error(`This list is older (${l.date}) than the one in use (${data.listed}).`);
-    const w = await (await (await root()).getFileHandle(LIST, { create: true })).createSyncAccessHandle(); try { w.truncate(0); w.write(new TextEncoder().encode(t), { at: 0 }); w.flush(); } finally { w.close(); }
-    useSites(l); return info();
+  // the newest list of CCTBON sites (cctbon.org's public registry; its pages can't be read from another web app, so a copy is kept beside this one)
+  async sites() {
+    let t, l; try { const r = await fetch(LIST, { cache: 'no-store' }); if (!r.ok) throw 0; t = await r.text(); } catch (e) { throw new Error('Couldn\u2019t get the list of sites. It needs internet.'); }
+    try { l = JSON.parse(t); } catch (e) { l = null; }
+    if (!l || l.type !== 'cctbon-sites' || !Array.isArray(l.sites) || l.sites.length < 100 || !l.sites.every(s => s.site && s.label && Number.isFinite(s.lat) && Number.isFinite(s.lon))) throw new Error('The list of sites came damaged. Nothing was changed.');
+    if (l.date < data.listed) return { info: info(), fresh: [] };
+    const had = new Set(data.head.sites.filter(s => s.status === 'installed').map(s => s.site)), w = await (await (await root()).getFileHandle(LIST, { create: true })).createSyncAccessHandle(); try { w.truncate(0); w.write(new TextEncoder().encode(t), { at: 0 }); w.flush(); } finally { w.close(); }
+    useSites(l); return { info: info(), fresh: l.sites.filter(s => s.status === 'installed' && !had.has(s.site)).map(s => s.label) };
   },
   async place({ q, below }) {
     const p = await data.place(q); if (!p) return null;

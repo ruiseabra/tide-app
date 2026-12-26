@@ -66,7 +66,7 @@ async function nameIt() {
   try { S.ideas = await ask('names', { lat: p.lat, lon: p.lon, label: (own && own.label) || p.label, taken: Object.keys(S.names).filter(k => k !== keyOf(p)).map(k => S.names[k].code) }); } catch (e) { S.ideas = { country: '', list: [] }; }
   const now = own && installedAs(own.code), done = now && kmB(now, p) < 2;   // (the site itself, once CCTBON has it)
   if (own && (!now || done)) { S.name = { ...own, kept: true }; if (own.label) p.label = own.label; } else {   // (a code kept earlier goes once CCTBON installs a site with it)
-    if (own) { if (own.label) p.label = own.label; toast(`${own.code} is now ${now.label} in CCTBON. This site needs another name.`); }
+    if (own) { if (own.label) p.label = own.label; S.clash = `${own.code} is now ${now.label} in CCTBON. This site needs another name.`; toast(S.clash); }
     if (S.ideas.list.length) S.name = { code: S.ideas.list[0].code, label: p.label || S.ideas.list[0].name };
   }
 }
@@ -161,7 +161,7 @@ const VIEWS = {
       (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
       card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
       card('What CCTBON already covers', `Mean daily range (m) by latitude, installed sites; yellow: this one. ${sameType} of ${typed.length} have this tide type`, Charts.coverage(info.sites, p)) +
-      (S.paper ? '' : card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div><div class="set"><span>CCTBON sites<br><small class="lead2">${info.sites.filter(inst).length} installed, ${info.sites.filter(s => !inst(s)).length} planned, list of ${dateOf(info.listed)}</small></span><label class="btn">Update<input type="file" id="newSites" hidden></label></div>`)) +
+      (S.paper ? '' : card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div><div class="set"><span>CCTBON sites<br><small class="lead2">${info.sites.filter(inst).length} installed, ${info.sites.filter(s => !inst(s)).length} planned, list of ${dateOf(info.listed)}</small></span><button class="btn" id="newSites">Update</button></div>`)) +
       `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. ${S.paper ? '' : 'Private use: don\u2019t pass the data file on.'} Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Place names: GeoNames (CC BY 4.0). Not for navigation.</p>`;
   }
 };
@@ -312,11 +312,10 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
-    if (t.id === 'newSites' && t.files[0]) { try { S.info = await busy(ask('sites', { file: t.files[0] })); map.sites = S.info.sites; S.maps = null; toast('CCTBON sites updated.'); await openPlace(S.recent[0], S.day); } catch (e) { toast(e.message); t.value = ''; } }
     if (t.id === 'person') { S.set.person = t.value === 'none' ? null : +t.value; store.set('settings', S.set); }
     if (t.id === 'below') { S.set.below = +t.value; store.set('settings', S.set); await openPlace(S.recent[0], S.day); }
   });
@@ -327,6 +326,12 @@ function events() {
   on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') $('q').blur(); }); $('closePlaces').onclick = hidePlaces;
   $('gps').onclick = () => { if (!navigator.geolocation) return toast('This phone gives no position.'); busy(new Promise(r => navigator.geolocation.getCurrentPosition(p => { const { latitude: lat, longitude: lon } = p.coords; map.me = { lat, lon }; map.go(lat, lon, 10); tapped({ lat, lon }); r(); }, () => { toast('No position. Allow location for this app in Settings.'); r(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }))); };
   on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { map.draw(); if (S.tab === 'map' && $('near')) drawMaps(); });
+}
+async function newSites() {
+  try {
+    const { info, fresh } = await busy(ask('sites')); S.info = info; map.sites = info.sites; S.maps = null; S.clash = null; await openPlace(S.recent[0], S.day);
+    toast(S.clash || (fresh.length ? `${fresh.length} new: ${fresh.slice(0, 3).join(', ')}${fresh.length > 3 ? '\u2026' : ''}` : `No new installed sites. List of ${dateOf(info.listed)}.`));
+  } catch (e) { toast(e.message); }
 }
 async function updates() {
   if (!('serviceWorker' in navigator)) return; let asked = false; on(navigator.serviceWorker, 'controllerchange', () => { if (asked) location.reload(); });

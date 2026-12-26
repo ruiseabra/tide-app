@@ -2,4 +2,3 @@
 *.bin
 *.csv
 node_modules
-sites*.json
