@@ -36,6 +36,12 @@ const jobs = {
     const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
     const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };
   },
+  // where a tap on the map goes: the shore nearest to it (reach: km), and the tide data there
+  async shore({ lat, lon, reach = 60 }) {
+    const n = data.near(lat, lon, Math.max(reach, 5), 1)[0]; if (!n) return null; let s = null;
+    if (n[0] <= 60) s = await data.shore(lat, lon, n[0] + 8); else { const [a, o] = data.pos(n[1]); s = await data.shore(a, o, 12); }
+    if (!s) { const [a, o] = data.pos(n[1]); s = { lat: a, lon: o }; } return { lat: s.lat, lon: s.lon, km: kmBetween(lat, lon, s.lat, s.lon) };
+  },
   async names({ lat, lon, label, taken }) {
     let p = await data.places(lat, lon); if (!p.length) p = await data.places(lat, lon, 60);
     return suggestNames(p, data.head.sites.filter(s => s.status === 'installed').map(s => s.site).concat(taken), label);

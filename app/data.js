@@ -70,13 +70,35 @@ class Data {
   }
   // a tile of the coastline: rings as map coordinates (0-1, from the top left of the world), from the tile's corner
   async tile(level, key) {
+    const r = await this.rings(level, key); if (!r) return null; const { len, q, size } = r, xy = new Float32Array(q.length);
+    const [ix, iy] = key.split(',').map(Number), x0 = ix * size / 360, y0 = mercY(Math.min(85, (iy + 1) * size - 90));
+    for (let i = 0; i < q.length; i += 2) { xy[i] = ((q[i] + 30000) / 60000 * size / 360) * 1e4; xy[i + 1] = (mercY((q[i + 1] + 30000) / 60000 * size + iy * size - 90) - y0) * 1e4; }
+    return { len, xy, x0, y0 };
+  }
+  // the same, as stored: -30000 to 30000 across the tile
+  async rings(level, key) {
     const { size, tiles } = this.head.coast[level], e = tiles[key]; if (!e) return null;
     const o = this.head.start + this.head.sections.coast[0] + e[0], b = await inflate(this.blob.slice(o, o + e[1]));
     const n = new DataView(b).getUint32(0, true), len = new Uint32Array(b.slice(4, 4 + 4 * n)), N = len.reduce((p, v) => p + v, 0);
-    const dx = new Int16Array(b.slice(4 + 4 * n, 4 + 4 * n + 2 * N)), dy = new Int16Array(b.slice(4 + 4 * n + 2 * N)), xy = new Float32Array(2 * N);
-    const [ix, iy] = key.split(',').map(Number), x0 = ix * size / 360, y0 = mercY(Math.min(85, (iy + 1) * size - 90)); let i = 0;
-    for (const m of len) { let x = 0, y = 0; for (let k = 0; k < m; k++, i++) { x = (x + dx[i]) << 16 >> 16; y = (y + dy[i]) << 16 >> 16; xy[2 * i] = ((x + 30000) / 60000 * size / 360) * 1e4; xy[2 * i + 1] = (mercY((y + 30000) / 60000 * size + iy * size - 90) - y0) * 1e4; } }
-    return { len, xy, x0, y0 };
+    const dx = new Int16Array(b.slice(4 + 4 * n, 4 + 4 * n + 2 * N)), dy = new Int16Array(b.slice(4 + 4 * n + 2 * N)), q = new Int16Array(2 * N); let i = 0;
+    for (const m of len) { let x = 0, y = 0; for (let k = 0; k < m; k++, i++) { x = (x + dx[i]) << 16 >> 16; y = (y + dy[i]) << 16 >> 16; q[2 * i] = x; q[2 * i + 1] = y; } }
+    return { len, q, size };
+  }
+  // the nearest point of the coastline within some km: { lat, lon, km }, or null
+  async shore(lat, lon, km) {
+    const { size } = this.head.coast[2], cos = Math.max(0.02, Math.cos(lat * Math.PI / 180)), K = 111.195, d = km / K, e = Math.min(180, d / cos), n = 360 / size; let best = km, at = null;
+    for (let iy = Math.floor((lat - d + 90) / size); iy <= Math.floor((lat + d + 90) / size); iy++) for (let ix = Math.floor((lon - e + 180) / size); ix <= Math.floor((lon + e + 180) / size); ix++) {
+      const r = await this.rings(2, ((ix % n) + n) % n + ',' + iy); if (!r) continue; const { len, q } = r, u = size / 60000, X = i => (((q[i] + 30000) * u + ix * size - 180) - lon) * cos * K, Y = i => (((q[i + 1] + 30000) * u + iy * size - 90) - lat) * K; let o = 0;
+      for (const m of len) {
+        for (let j = 0; j < m; j++) {
+          const a = 2 * (o + j), b = 2 * (o + (j + 1) % m); if ((Math.abs(q[a]) > 30050 && q[a] === q[b]) || (Math.abs(q[a + 1]) > 30050 && q[a + 1] === q[b + 1])) continue;   // (where the tile was cut, not a coast)
+          const ax = X(a), ay = Y(a), bx = X(b) - ax, by = Y(b) - ay, l = bx * bx + by * by, t = l ? Math.max(0, Math.min(1, -(ax * bx + ay * by) / l)) : 0, x = ax + t * bx, y = ay + t * by, k = Math.hypot(x, y);
+          if (k < best) { best = k; at = { lat: lat + y / K, lon: ((lon + x / K / cos + 540) % 360) - 180, km: k }; }
+        }
+        o += m;
+      }
+    }
+    return at;
   }
 }
 const mercY = lat => { const s = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };

@@ -128,8 +128,8 @@ const VIEWS = {
   },
   map() {
     const p = S.place, at = `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-    return card('Nearest CCTBON sites', 'Coast coloured by tide type', '<div class="pic" id="near"></div>') +
-      SHOTS.map(([id, name, m]) => card(name, `${m >= 1000 ? m / 1000 + ' km' : m + ' m'} across, north up`, `<div class="pic" id="${id}"></div>`)).join('') +
+    return '<div id="offshore"></div>' + card('Nearest CCTBON sites', 'Coast coloured by tide type', '<div class="pic" id="near"></div>') +
+      SHOTS.map(([id, name, m]) => card(name, `${m >= 1000 ? m / 1000 + ' km' : m + ' m'} across, north up. Tap to move the spot`, `<div class="pic" id="${id}"></div>`)).join('') +
       `<div class="row"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at}&zoom=17&basemap=satellite">Google Maps satellite</a></div><p class="foot">Satellite pictures: Esri, Maxar, Earthstar Geographics and the GIS User Community. They need internet and may be some years old.</p>`;
   },
   site() {
@@ -151,12 +151,24 @@ const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null
 const noLow = () => card('No daytime low tide', '', `<p class="lead2">No low tide comes in daylight at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
 // ---------------------------------------------------------------- the map tab
-const SHOTS = [['satNear', 'Satellite, close', 500], ['satFar', 'Satellite, far', 12000]];
+const SHOTS = [['satNear', 'Satellite, close', 800], ['satFar', 'Satellite, far', 12000]];
 const nearMap = (w, h, look) => { const p = S.place; return TideMap.still(map, look, w, h, S.info.sites.filter(s => inst(s) && !same(s, p)).map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 3).map(s => ({ ...s, label: `${s.label}, ${km(s.km)}` })), p); };
 // pictures are kept while the place, the width and the light stay the same, so that changing day doesn't fetch them again
+// a place of the user's own goes to its new spot with its name and star; from a CCTBON site a new place opens
+async function moveTo(q) {
+  const p = S.place; if (!official(p)) { const v = S.names[keyOf(p)]; if (v) { delete S.names[keyOf(p)]; S.names[keyOf(q)] = v; store.set('names', S.names); if (v.label) q.label = v.label; } S.recent = S.recent.filter(x => !same(x, p)); const f = S.favs.find(x => same(x, p)); if (f) { Object.assign(f, q); store.set('favs', S.favs); } }
+  await openPlace(q);
+}
 async function drawMaps() {
   const p = S.place, w = Math.floor($('near').clientWidth), key = [p.lat, p.lon, w, matchMedia('(prefers-color-scheme: dark)').matches].join(); if (!S.maps || S.maps.key !== key) S.maps = { key }; const M = S.maps;
   for (const [id, , m] of SHOTS) { const add = () => { M[id] = satellite(p.lat, p.lon, w, w, m, n => { if (n) return; const b = M[id]; M[id] = null; b.innerHTML = '<p>No satellite picture now. It needs internet.</p><button class="btn">Try again</button>'; b.querySelector('button').onclick = () => { add(); b.replaceWith(M[id]); }; }); M[id].setAttribute('aria-label', `Satellite picture, ${m} m across`); }; if (!M[id]) add(); $(id).append(M[id]); }
+  // the spot can be corrected on the pictures; far from the shore, they offer to go there
+  const kept = !official(p); for (const [id, , m] of SHOTS) M[id].onclick = e => {
+    if (e.target.closest('button')) return; const r = M[id].getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, k = m / w; M[id].querySelector('.move')?.remove(); if (Math.hypot(x - w / 2, y - w / 2) < 14) return;
+    const q = { lat: +(p.lat - (y - w / 2) * k / 111195).toFixed(5), lon: +(((p.lon + (x - w / 2) * k / 111195 / Math.cos(p.lat * Math.PI / 180) + 540) % 360) - 180).toFixed(5) };
+    M[id].insertAdjacentHTML('beforeend', `<div class="move"><b style="left:${x}px;top:${y}px"></b><button class="btn main">${kept ? 'Move the site here' : 'Open this spot'}</button></div>`); M[id].querySelector('.move button').onclick = () => moveTo(q);
+  };
+  if (M.shore === undefined) M.shore = await ask('shore', { lat: p.lat, lon: p.lon }); if (S.maps === M && M.shore && M.shore.km > 0.6 && $('offshore') && !$('offshore').innerHTML) { $('offshore').innerHTML = `<div class="note"><span>This point is ${km(M.shore.km)} from the shore</span><button>Move to the shore</button></div>`; $('offshore').querySelector('button').onclick = () => moveTo({ lat: +M.shore.lat.toFixed(5), lon: +M.shore.lon.toFixed(5) }); }
   M.near ||= nearMap(w, Math.round(w * 0.8)); const c = await M.near; if (S.maps === M && $('near')) $('near').replaceChildren(c);
 }
 
@@ -228,9 +240,17 @@ function sheetHome() {
 }
 async function tapped(t) {
   if (t.site) { const s = t.site; map.pick = s; map.draw(); $('sheet').innerHTML = `<h2>${esc(s.label)}</h2><p>${esc([s.site, s.country, inst(s) ? 'installed' : 'planned', s.code ? 'tide type ' + s.code : 'no tide type'].filter(Boolean).join(', '))}</p>${s.range !== null ? `<p>Mean daily range ${s.range.toFixed(1)} m</p>` : ''}<div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(s); return; }
-  const n = await ask('near', t); if (!n) { map.pick = null; map.draw(); $('sheet').innerHTML = '<h2>No coast here</h2><p>Tap closer to the shore.</p>'; return; }
-  const q = t.exact ? { lat: t.lat, lon: t.lon } : n.km > 5 ? { lat: +n.lat.toFixed(4), lon: +n.lon.toFixed(4) } : { lat: +t.lat.toFixed(4), lon: +t.lon.toFixed(4) };
-  map.pick = q; map.draw(); $('sheet').innerHTML = `<h2>${coord(q.lat, q.lon)}</h2><p>${esc([legend('group', n.code[0])?.name, 'tide type ' + n.code].filter(Boolean).join(', '))}</p><p>${n.km > 5 && !t.exact ? 'Moved to the nearest coast with tide data, ' + km(n.km) + ' away' : 'Tide data ' + km(n.km) + ' away'}</p><div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(q);
+  // a finger far out is only as good as the zoom: the shore nearest to the tap is what was meant
+  const fromMap = !t.exact, reach = fromMap ? Math.min(400, Math.max(10, 45 * 40075 * Math.cos(t.lat * Math.PI / 180) / map.scale)) : 60, s = await ask('shore', { lat: t.lat, lon: t.lon, reach });
+  if (!s) { map.pick = null; map.draw(); $('sheet').innerHTML = '<h2>No coast here</h2><p>Tap closer to the shore.</p>'; return; }
+  const own = { lat: +t.lat.toFixed(5), lon: +t.lon.toFixed(5) }, shore = { lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) }, off = s.km > 0.15;
+  const show = async moved => {
+    const q = moved ? shore : own, n = await ask('near', q); map.pick = q; if (moved && s.km > 0.5 && map.z < 10) map.go(q.lat, q.lon, 10.5); else map.draw();
+    $('sheet').innerHTML = `<h2>${coord(q.lat, q.lon)}</h2>` + (n ? `<p>${esc([legend('group', n.code[0])?.name, 'tide type ' + n.code].filter(Boolean).join(', '))}</p>` : '<p>No tide data within 60 km</p>') + `<p>${moved ? `Moved to the nearest shore, ${km(s.km)} from your ${fromMap ? 'tap' : 'point'}. Tap the map again to correct it.` : off ? `${km(s.km)} from the shore` : 'On the shore'}</p>` +
+      `<div class="row">${off ? `<button class="btn" id="other">${moved ? 'Use my exact point' : 'Move to the shore'}</button>` : ''}${n ? '<button class="btn main" id="openIt">Open</button>' : ''}</div>`;
+    if (n) $('openIt').onclick = () => openPlace(q); if (off) $('other').onclick = () => show(!moved);
+  };
+  await show(off && fromMap);
 }
 function search() {
   const s = $('q').value.trim(), plain = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (!s) return sheetHome();
@@ -242,6 +262,8 @@ function search() {
 }
 
 // ---------------------------------------------------------------- start
+// iPhones first give Home Screen apps less than the full height; the page asks for all of it (style.css), and this goes back if it isn't given
+setTimeout(() => { if (!/INPUT/.test(document.activeElement?.tagName) && document.documentElement.scrollHeight > innerHeight + 2) document.documentElement.classList.add('short'); }, 3000);
 function welcome(err) {
   const w = $('welcome'), alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent); w.hidden = false;
   const wave = (a, y, o) => `<path fill="#a9d2e6" opacity="${o}" d="M0 ${y}${Array.from({ length: 41 }, (_, i) => `L${i * 10} ${(y - a * Math.sin(i / 3.3) - a * 0.4 * Math.sin(i / 1.9)).toFixed(1)}`).join('')}L400 300L0 300Z"/>`;
