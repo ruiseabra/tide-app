@@ -34,7 +34,7 @@ const usualHour = () => { const v = S.place.v; return !'VD'.includes(S.place.cod
 async function openPlace(q, day) {
   let r; try { r = await busy(ask('place', { q, below: S.set.below })); } catch (e) { return toast(e.message); }
   if (!r) return toast('No tide data within 60 km of there.');
-  S.place = r.place; S.L = r.long; S.today = r.today; S.hpa = null; S.pick = 20;
+  S.place = r.place; S.L = r.long; S.today = r.today; S.hpa = null; S.pick = 20; S.at = undefined;
   const c = colour(r.place.code), st = document.documentElement.style, light = 1.05 / (lum(c) + 0.05) >= 3;
   st.setProperty('--tint', c); st.setProperty('--onTint', light ? '#fff' : '#1a1a1a'); st.setProperty('--tintText', 'color-mix(in srgb,' + c + ' 62%, var(--ink))');
   const keep = { site: q.site, label: q.label, lat: q.lat, lon: q.lon, tz: q.site ? q.tz : undefined, country: q.country, status: q.status, code: r.place.code, own: S.names[keyOf(q)]?.code };
@@ -45,7 +45,7 @@ const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lo
 async function setDay(day, keepScroll) {
   const lo = Date.UTC(2000, 2, 1) / 864e5, hi = Date.UTC(2060, 9, 1) / 864e5; day = Math.max(lo, Math.min(hi, day));
   S.wanted = day; const D = await busy(ask('day', { day, shift: shift() })); if (S.wanted !== day) return;
-  const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) S.at = undefined;
+  const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) { S.at = undefined; S.now = false; }
   store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
 }
 // ---------------------------------------------------------------- names of new sites
@@ -208,19 +208,23 @@ function draw(keep) {
 // the shore as the water moves: drag along the day
 function live() {
   const box = $('live'), { D, L } = S, u = usualHpa();
-  box.innerHTML = `<p class="big" id="lv1"></p><p class="lead2" id="lv2"></p><div id="lvShore"></div><p class="sub lead2" style="margin:6px 0 0">Metres from the water, to scale${S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}. Drag along the day:</p><div class="scrub" id="lvDay"></div><div class="row">${D.low ? '<button class="btn" id="toLow">Low tide</button>' : ''}${S.day === S.today ? '<button class="btn" id="toNow">Now</button>' : ''}${u ? '<span class="step"><button id="pm" aria-label="Lower pressure">\u2212</button><b id="hpa"></b><button id="pp" aria-label="Higher pressure">+</button></span>' : ''}</div>`;
+  box.innerHTML = `<div class="seg" role="group" aria-label="Water level">${D.low ? '<button id="toLow">Low tide</button>' : ''}<button id="toNow">Now</button></div><p class="big" id="lv1"></p><p class="lead2" id="lv2"></p><div id="lvShore"></div><p class="sub lead2" style="margin:6px 0 0">Metres from the water, to scale${S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}. Drag along the day:</p><div class="scrub" id="lvDay"></div><div class="row">${u ? '<span class="step"><button id="pm" aria-label="Lower pressure">\u2212</button><b id="hpa"></b><button id="pp" aria-label="Higher pressure">+</button></span>' : ''}</div>`;
   const show = () => {
+    if (S.now) S.at = Math.max(S.day * 86400, Math.min((S.day + 1) * 86400, localNow(new Date())));
     const w = waterAt(D, S.at) - shift(), a = L.lower - w, b = L.upper - w, low = D.low && Math.abs(S.at - D.low.local) < 90;
     $('lv1').innerHTML = b <= 0 ? '<small>Mid-shore under water</small>' : `${num(Math.max(a, 0))}<small> to </small>${num(b)}<small> m</small>`;
-    $('lv2').textContent = (b <= 0 ? `by ${num(-b)} to ${num(-a)} m` : a < 0 ? 'Above the water; its lower edge is under' : 'Mid-shore above the water') + ` at ${hm(S.at)}` + (low ? ', low tide' : '');
-    $('lvShore').innerHTML = Charts.shore(L, w, S.set.person, hm(S.at) + (low ? ' low tide' : ' water')); $('lvDay').innerHTML = Charts.day(D, L, shift(), S.at); if (u) $('hpa').textContent = (S.hpa ?? Math.round(u)) + ' hPa';
+    $('lv2').textContent = (b <= 0 ? `by ${num(-b)} to ${num(-a)} m` : a < 0 ? 'Lower edge under water' : 'Mid-shore above the water') + ` at ${hm(S.at)}` + (S.now ? waterAt(D, S.at + 300) > waterAt(D, S.at - 300) ? ', now, rising' : ', now, falling' : low ? ', low tide' : '');
+    for (const [id, yes] of [['toLow', low && !S.now], ['toNow', S.now]]) if ($(id)) { $(id).className = yes ? 'on' : ''; $(id).setAttribute('aria-pressed', !!yes); }
+    $('lvShore').innerHTML = Charts.shore(L, w, S.set.person, hm(S.at) + (S.now ? ' now' : low ? ' low tide' : ' water')); $('lvDay').innerHTML = Charts.day(D, L, shift(), S.at); if (u) $('hpa').textContent = (S.hpa ?? Math.round(u)) + ' hPa';
   };
-  show();
-  drag($('lvDay'), e => { const r = $('lvDay').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 350 - 34) / 306; let t = S.day * 86400 + Math.round(Math.max(0, Math.min(1, x)) * 1440) * 60; if (D.low && Math.abs(t - D.low.local) < 420) t = D.low.local; S.at = t; show(); });
-  if ($('toLow')) $('toLow').onclick = () => { S.at = D.low.local; show(); };
-  if ($('toNow')) $('toNow').onclick = async () => { const o = new Date(), t = localNow(o); S.at = Math.max(S.day * 86400, Math.min((S.day + 1) * 86400, t)); show(); };
+  show(); clearInterval(live.t); live.t = setInterval(() => { if (!S.now || S.tab !== 'mid' || document.hidden || !$('lvShore')) return; if (Math.floor(localNow(new Date()) / 86400) !== S.day) goNow(); else show(); }, 15000);
+  drag($('lvDay'), e => { const r = $('lvDay').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 350 - 34) / 306; let t = S.day * 86400 + Math.round(Math.max(0, Math.min(1, x)) * 1440) * 60; if (D.low && Math.abs(t - D.low.local) < 420) t = D.low.local; S.at = t; S.now = false; show(); });
+  if ($('toLow')) $('toLow').onclick = () => { S.at = D.low.local; S.now = false; show(); };
+  $('toNow').onclick = goNow;
   if (u) { let t; const move = k => { const at = S.at; S.hpa = Math.max(920, Math.min(1070, (S.hpa ?? Math.round(u)) + k)); if (S.hpa === Math.round(u)) S.hpa = null; show(); clearTimeout(t); t = setTimeout(async () => { await setDay(S.day, true); S.at = at; if (S.tab === 'mid') live(); }, 700); }; $('pm').onclick = () => move(-1); $('pp').onclick = () => move(1); }
 }
+// the water as it is at this minute: goes to today, at the place's own clock, and follows the tide
+async function goNow() { const y = $('main').scrollTop; S.today = Math.floor(localNow(new Date()) / 86400); if (S.day !== S.today) await setDay(S.today, true); S.now = true; if (S.tab === 'mid') { live(); $('main').scrollTop = y; } }
 function localNow(o) { const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: S.place.tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(o)) p[x.type] = +x.value; return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000; }
 function logLive() {
   const { L } = S;
