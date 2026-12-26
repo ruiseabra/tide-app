@@ -172,7 +172,7 @@ async function exportPdf() {
 
 function draw(keep) {
   const m = $('main'), y = m.scrollTop;
-  m.innerHTML = (S.tab === 'site' ? '' : `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>`) +
+  m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Undo</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
   if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
