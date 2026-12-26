@@ -15,5 +15,5 @@ function satellite(lat, lon, w, h, metres, done) {
     img.onload = () => end(true); img.onerror = () => { if (navigator.onLine && up < 6 && z - up > 1) { up++; load(); } else { img.remove(); end(false); } }; load(); t.append(img); box.append(t);
   }
   const bar = [5000, 2000, 1000, 500, 200, 100, 50].find(m => m / metres < 0.32) || 50;
-  box.insertAdjacentHTML('beforeend', `<b class="pin"></b><b class="bar" style="width:${bar / metres * w}px">${bar >= 1000 ? bar / 1000 + ' km' : bar + ' m'}</b>`); return box;
+  box.insertAdjacentHTML('beforeend', `<b class="pin"></b><b class="scale" style="width:${bar / metres * w}px">${bar >= 1000 ? bar / 1000 + ' km' : bar + ' m'}</b>`); return box;
 }
