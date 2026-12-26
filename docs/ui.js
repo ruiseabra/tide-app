@@ -18,6 +18,7 @@ let toastT; function toast(msg, act, f) { const t = $('toast'); t.innerHTML = `<
 // ---------------------------------------------------------------- words
 const coord = (lat, lon) => `${Math.abs(lat).toFixed(3)}\u00b0${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(3)}\u00b0${lon < 0 ? 'W' : 'E'}`;
 const span = h => { const m = Math.round(Math.abs(h) * 60); return m < 60 ? m + ' min' : m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : m / 60 + ' h'; };
+const hours = h => h > 0 && h < 9.95 ? h.toFixed(1) + ' h' : short(h);   // (averages: mostly a few hours)
 const short = h => h >= 72 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h', hcell = w => w ? ((m) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'))(Math.round((w[1] - w[0]) / 60)) : '\u2013';
 const pct = x => x > 0.99 ? Math.min(100 * x, 99.9).toFixed(1) + '%' : x < 0.005 ? 'less than 1%' : Math.round(100 * x) + '%', km = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k).toLocaleString('en') + ' km';
 const colour = code => S.info.colours[(code || '')[0]] || '#7a868d', inst = s => s.status === 'installed';
@@ -140,8 +141,8 @@ const VIEWS = {
   },
   logger() {
     const { L } = S, mid = L.mid, m = dt(S.day * 86400).getUTCMonth(), st = (L.highest - L.lowest) / 12, step = st >= 0.5 ? 1 : st >= 0.2 ? 0.5 : st >= 0.1 ? 0.2 : 0.1, rows = [];
-    for (let k = Math.floor((L.highest - mid) / step); mid + k * step >= L.lowest; k--) { const v = mid + k * step, x = (v - L.lowest) / (L.highest - L.lowest) * 40, o = L.logger[Math.round(x)]; rows.push({ c: v >= L.lower - 1e-9 && v <= L.upper + 1e-9 ? 'g' : '', v: [k ? num(100 * k * step, 0).replace(/^(\d)/, '+$1') + ' cm' : 'Middle', Math.round(100 * o.wet) + '%', short(o.dry), short(o.under)] }); }
-    return (S.paper ? '' : card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>')) + card('By height', 'From the middle of the mid-shore. Longest: in a row in a usual year, without waves', table(['Height', 'Under water', 'Longest dry', 'Longest wet'], rows)) +
+    for (let k = Math.floor((L.highest - mid) / step); mid + k * step >= L.lowest; k--) { const v = mid + k * step, x = (v - L.lowest) / (L.highest - L.lowest) * 40, o = L.logger[Math.round(x)]; rows.push({ c: v >= L.lower - 1e-9 && v <= L.upper + 1e-9 ? 'g' : '', v: [k ? num(100 * k * step, 0).replace(/^(\d)/, '+$1') + '\u00a0cm' : 'Middle', Math.round(100 * o.wet) + '%', ...(S.set.mean ? [hours(o.dryMean), hours(o.underMean)] : [short(o.dry), short(o.under)])] }); }
+    return (S.paper ? '' : card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>')) + card('By height', 'From the middle of the mid-shore, without waves. ' + (S.set.mean ? 'Average: mean time in a row out of the water, and under it' : 'Longest: in a row in a usual year'), (S.paper ? '' : `<div class="seg" role="group" aria-label="Time dry and wet">${[[false, 'Longest'], [true, 'Average']].map(([k, n]) => `<button data-mean="${k}" class="${!!S.set.mean === k ? 'on' : ''}" aria-pressed="${!!S.set.mean === k}">${n}</button>`).join('')}</div>`) + table(['Height', 'Under water', ...(S.set.mean ? ['Average dry', 'Average wet'] : ['Longest dry', 'Longest wet'])], rows)) +
       card('Hours in the sun, by month', 'Mean hours a day out of the water with the sun up. Dashed: this month', Charts.sunHours(L, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
   },
   map() {
@@ -246,8 +247,8 @@ async function goNow() { const y = $('main').scrollTop; S.today = Math.floor(loc
 function localNow(o) { const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: S.place.tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(o)) p[x.type] = +x.value; return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000; }
 function logLive() {
   const { L } = S;
-  $('logLive').innerHTML = '<div class="read"><div><b id="g1"></b>under water</div><div><b id="g2"></b>longest dry</div><div><b id="g3"></b>longest wet</div></div><p class="lead2" id="g0"></p><div class="scrub v" id="lgPick"></div>';
-  const show = () => { const o = L.logger[S.pick], c = Math.round(100 * (o.level - L.mid)); $('g1').textContent = Math.round(100 * o.wet) + '%'; $('g2').textContent = short(o.dry); $('g3').textContent = short(o.under); $('g0').textContent = (Math.abs(c) < 1 ? 'At the middle of the mid-shore' : `${Math.abs(c)} cm ${c > 0 ? 'above' : 'below'} the middle`) + (o.level > L.upper + 1e-6 ? ', above the mid-shore' : o.level < L.lower - 1e-6 ? ', below the mid-shore' : ''); $('lgPick').innerHTML = Charts.picker(L, S.pick); };
+  $('logLive').innerHTML = `<div class="read"><div><b id="g1"></b>under water</div><div><b id="g2"></b>${S.set.mean ? 'average' : 'longest'} dry</div><div><b id="g3"></b>${S.set.mean ? 'average' : 'longest'} wet</div></div><p class="lead2" id="g0"></p><div class="scrub v" id="lgPick"></div>`;
+  const show = () => { const o = L.logger[S.pick], c = Math.round(100 * (o.level - L.mid)); $('g1').textContent = Math.round(100 * o.wet) + '%'; $('g2').textContent = S.set.mean ? hours(o.dryMean) : short(o.dry); $('g3').textContent = S.set.mean ? hours(o.underMean) : short(o.under); $('g0').textContent = (Math.abs(c) < 1 ? 'At the middle of the mid-shore' : `${Math.abs(c)} cm ${c > 0 ? 'above' : 'below'} the middle`) + (o.level > L.upper + 1e-6 ? ', above the mid-shore' : o.level < L.lower - 1e-6 ? ', below the mid-shore' : ''); $('lgPick').innerHTML = Charts.picker(L, S.pick); };
   show(); drag($('lgPick'), e => { const r = $('lgPick').getBoundingClientRect(), y = ((e.clientY - r.top) / r.width * 350 - 16) / 226; const j = Math.round(40 * (1 - Math.max(0, Math.min(1, y)))); if (j !== S.pick) { S.pick = j; show(); } });
 }
 function drag(el, f) { let id = null, q = null; const go = e => { q = e; if (!drag.r) drag.r = requestAnimationFrame(() => { drag.r = 0; f(q); }); }; on(el, 'pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); go(e); }); on(el, 'pointermove', e => { if (e.pointerId === id) go(e); }); for (const t of ['pointerup', 'pointercancel']) on(el, t, () => id = null); }
@@ -311,7 +312,7 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g) { S.seg = g.dataset.seg; draw(); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);

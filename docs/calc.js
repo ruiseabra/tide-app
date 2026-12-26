@@ -173,13 +173,13 @@ function longTerm(tides, place, clock, below, years) {
   // what a logger goes through at each height: 41 heights from the lowest to the highest tide
   const logger = [], yStart = years.length && byYear.map(o => Math.round((Date.UTC(o.year, 0, 1) / 1000 - t0) / step)).concat(n);
   for (let j = 0; j <= 40; j++) {
-    const L = lowest + (highest - lowest) * j / 40; let wet = 0; const dry = [], under = [];
+    const L = lowest + (highest - lowest) * j / 40; let wet = 0, nDry = 0, nWet = 0; const dry = [], under = [];
     for (let q = 0; q < byYear.length; q++) {
       let run = 0, was = null, D = 0, W = 0;
-      for (let i = yStart[q]; i < yStart[q + 1]; i++) { const u = h[i] > L; if (u) wet++; if (u === was) run++; else { run = 1; was = u; } if (u) { if (run > W) W = run; } else if (run > D) D = run; }
+      for (let i = yStart[q]; i < yStart[q + 1]; i++) { const u = h[i] > L; if (u) wet++; if (u === was) run++; else { run = 1; was = u; if (u) nWet++; else nDry++; } if (u) { if (run > W) W = run; } else if (run > D) D = run; }
       dry.push(D * step / 3600); under.push(W * step / 3600);
     }
-    logger.push({ level: L, wet: wet / n, dry: median(dry), under: median(under) });
+    logger.push({ level: L, wet: wet / n, dry: median(dry), under: median(under), dryMean: nDry ? (n - wet) * step / 3600 / nDry : 0, underMean: nWet ? wet * step / 3600 / nWet : 0 });
   }
   let top = 0, bins = 44, levels = new Array(bins).fill(0), bw = (highest - lowest) / bins;
   for (let i = 0; i < n; i++) levels[Math.min(bins - 1, Math.floor((h[i] - lowest) / bw))]++;
