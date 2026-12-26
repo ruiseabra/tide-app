@@ -6,6 +6,9 @@ const dt = l => new Date(Math.round(l) * 1000), hm = l => { const d = dt(Math.fl
 const dm = day => { const d = dt(day * 86400); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()].slice(0, 3); }, wd = day => DAYS[dt(day * 86400).getUTCDay()];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+// the low tides that count, by the user's choice
+const lowsOf = o => o.any ? 'low tides' : 'daytime lows', LowsOf = o => lowsOf(o)[0].toUpperCase() + lowsOf(o).slice(1);
+
 function ticks(a, b, n = 4) { const r = (b - a) / n, p = 10 ** Math.floor(Math.log10(r)), s = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= r * 0.999), out = []; for (let v = Math.ceil(a / s - 1e-9) * s; v <= b + 1e-9 * s; v += s) out.push(Math.abs(v) < 1e-9 ? 0 : +v.toFixed(6)); return out; }
 const path = p => p.length ? 'M' + p.map(v => f1(v[0]) + ' ' + f1(v[1])).join('L') : '';
 
@@ -57,7 +60,7 @@ const Charts = {
   },
   month(D, L) {
     if (!D.month.length) return ''; const v = D.month.map(e => e.h), x = [(D.day - 14.5) * 86400, (D.day + 15.5) * 86400], a = Math.min(...v, L.tenth), y = [a - (Math.max(0, ...v) - a) * 0.16, Math.max(0, ...v) + 0.03];
-    return plot({ h: 180, x, y, xt: [-14, -7, 0, 7, 14].map(k => [(D.day + k + 0.5) * 86400, dm(D.day + k)]), label: 'Daytime lows two weeks either side' }, (X, Y, b) => D.month.map(e => `<path class="line thin" d="M${f1(X(e.local))} ${f1(Y(0))}V${f1(Y(e.h))}"/>` + dot(X(e.local), Y(e.h), 'solid', 2.6)).join('') +
+    return plot({ h: 180, x, y, xt: [-14, -7, 0, 7, 14].map(k => [(D.day + k + 0.5) * 86400, dm(D.day + k)]), label: LowsOf(D) + ' two weeks either side' }, (X, Y, b) => D.month.map(e => `<path class="line thin" d="M${f1(X(e.local))} ${f1(Y(0))}V${f1(Y(e.h))}"/>` + dot(X(e.local), Y(e.h), 'solid', 2.6)).join('') +
       `<path class="dash" d="M${b.l} ${f1(Y(L.tenth))}H${b.r}"/>` + (D.best && D.low && D.best.day !== D.day ? dot(X(D.best.local), Y(D.best.h), 'low', 4.5) + text(Math.min(b.r - 24, Math.max(b.l + 24, X(D.best.local))), Y(D.best.h) + 17, dm(D.best.day), 'strong', 'middle') : '') + (D.low ? dot(X(D.low.local), Y(D.low.h)) : ''));
   },
   hist(H, at, label, zero) {
@@ -70,7 +73,7 @@ const Charts = {
     const x = hour ? [Math.min(...E.map(v => v[0])) - 0.4, Math.max(...E.map(v => v[0])) + 0.4] : [1, 367], y = pad(L.cloud.map(v => v.h), 0.05);
     const xt = hour ? [3, 6, 9, 12, 15, 18, 21].filter(v => v >= x[0] && v <= x[1]).map(v => [v, v === 12 ? 'noon' : num(v - 12, 0).replace(/^(\d)/, '+$1')]) : MONTHS.map((m, i) => [15 + i * 30.5, m[0]]);
     const now = D.low && (hour ? D.low.hour : Math.floor((Date.UTC(2024, dt(D.day * 86400).getUTCMonth(), dt(D.day * 86400).getUTCDate()) - Date.UTC(2024, 0, 1)) / 864e5) + 1);
-    return plot({ h: 180, x, y, xt, label: hour ? 'Hour of daytime lows' : 'Daytime lows through the year' }, (X, Y, b) => `<path class="cloud" d="${L.cloud.map(v => 'M' + f1(X(v[key])) + ' ' + f1(Y(v.h)) + 'h0').join('')}"/>` +
+    return plot({ h: 180, x, y, xt, label: hour ? 'Hour of ' + lowsOf(L) : LowsOf(L) + ' through the year' }, (X, Y, b) => `<path class="cloud" d="${L.cloud.map(v => 'M' + f1(X(v[key])) + ' ' + f1(Y(v.h)) + 'h0').join('')}"/>` +
       (hour ? `<path class="dash" d="M${f1(X(12))} ${b.t}V${b.b}"/>` : '') + line(E.map(v => [X(v[0]), Y(v[1])]), 'line thin') + line(E.map(v => [X(v[0]), Y(v[2])]), 'line thin') + (usual ? `<path class="usual" d="M${f1(X(usual))} ${b.t}V${b.b}"/>` : '') + (D.low ? dot(X(now), Y(D.low.h)) : ''));
   },
   years(L) {

@@ -135,7 +135,7 @@ const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; retu
 function monthOfDay(d) { return new Date(d * DAY * 1000).getUTCMonth(); }
 function doyLeap(d) { const x = new Date(d * DAY * 1000); return Math.round((Date.UTC(2024, x.getUTCMonth(), x.getUTCDate()) - Date.UTC(2024, 0, 1)) / 864e5) + 1; }
 
-function longTerm(tides, place, clock, below, years) {
+function longTerm(tides, place, clock, below, years, any = false) {
   const step = 600, t0 = Date.UTC(years[0], 0, 1) / 1000, t1 = Date.UTC(years[1] + 1, 0, 1) / 1000, n = Math.round((t1 - t0) / step);
   const h = tides.series(place.c, place.plat, t0, step, n);
   let lowest = Infinity, highest = -Infinity; for (let i = 0; i < n; i++) { if (h[i] < lowest) lowest = h[i]; if (h[i] > highest) highest = h[i]; }
@@ -143,10 +143,10 @@ function longTerm(tides, place, clock, below, years) {
   const some = new Float32Array(Math.ceil(n / 7)); for (let i = 0, j = 0; i < n; i += 7) some[j++] = h[i]; some.sort();
   const prom = Math.max(0.02, 0.05 * (quantile(some, 0.99) - quantile(some, 0.01)));
   const { lat, lon } = place;
-  // daytime lows
+  // the lows that count: those of daytime, or any
   const lows = [], perDay = new Map();
   for (const e of extrema(h, t0, step, 1, prom)) {
-    const s = sunAt(e.t, lat, lon); if (s.elev <= -below) continue;
+    const s = sunAt(e.t, lat, lon); if (!any && s.elev <= -below) continue;
     const day = dayOf(clock.local(e.t)); lows.push({ h: e.h, hour: s.hour, doy: doyLeap(day) });
     const m = perDay.get(day); if (m === undefined || e.h < m) perDay.set(day, e.h);
   }
@@ -163,7 +163,7 @@ function longTerm(tides, place, clock, below, years) {
     const d = Math.floor(sm / 1440); if (d !== sd) { endSolar(); sd = d; work = 0; sc = 0; } sc++;
     const m = d === longTerm.d ? longTerm.m : (longTerm.d = d, longTerm.m = monthOfDay(d)); nMonth[m]++;
     if (s > 0) for (let k = 0; k < 3; k++) if (v < lev[k]) sunH[k][m]++;
-    if (v < mid && s > -Math.sin(below * RAD)) work++;
+    if (v < mid && (any || s > -Math.sin(below * RAD))) work++;
     if (t >= yEnd) { y++; byYear.push({ year: years[0] + y, low: v, high: v }); yEnd = Date.UTC(years[0] + y + 1, 0, 1) / 1000; }
     const Y = byYear[y]; if (v < Y.low) Y.low = v; if (v > Y.high) Y.high = v;
     if (i % 3 === 0 || ld < 0) { const q = dayOf(t + clock.offset(t)); if (q !== ld) { endDay(); ld = q; a = b = v; cnt = 0; } }
@@ -184,7 +184,7 @@ function longTerm(tides, place, clock, below, years) {
   let top = 0, bins = 44, levels = new Array(bins).fill(0), bw = (highest - lowest) / bins;
   for (let i = 0; i < n; i++) levels[Math.min(bins - 1, Math.floor((h[i] - lowest) / bw))]++;
   top = Math.max(Math.abs(lowest), Math.abs(highest));
-  // edges of the clouds of daytime lows (lowest and highest around each hour, and time of the year), smoothed
+  // edges of the clouds of lows (lowest and highest around each hour, and time of the year), smoothed
   const edges = (key, lo, hi, nb, wrap) => {
     const mn = new Array(nb).fill(Infinity), mx = new Array(nb).fill(-Infinity), w = (hi - lo) / nb;
     for (const l of lows) { const i = Math.min(nb - 1, Math.max(0, Math.floor((l[key] - lo) / w))); if (l.h < mn[i]) mn[i] = l.h; if (l.h > mx[i]) mx[i] = l.h; }
@@ -199,7 +199,7 @@ function longTerm(tides, place, clock, below, years) {
   };
   const pick = lows.length > 2600 ? lows.filter((_, i) => i % Math.ceil(lows.length / 2600) === 0) : lows;
   return {
-    years, lowest, highest, lower, upper, mid, prom, top, sorted, dayLows, nDays: Math.round((t1 - t0) / DAY), tenth: sorted.length ? quantile(sorted, 0.1) : NaN,
+    any, years, lowest, highest, lower, upper, mid, prom, top, sorted, dayLows, nDays: Math.round((t1 - t0) / DAY), tenth: sorted.length ? quantile(sorted, 0.1) : NaN,
     lowHist: sorted.length ? histogram(sorted, 40, sorted[0], sorted[sorted.length - 1]) : null, rangeHist: histogram(ranges, 40, 0, ranges.reduce((p, v) => Math.max(p, v), 0)),
     cloud: pick, hourEdges: edges('hour', 0, 24, 96), yearEdges: edges('doy', 1, 367, 61, true),
     levels, logger, byYear, sunHours: sunH.map(v => v.map((x, m) => 24 * x / nMonth[m])), chance: good.map((g, m) => nDays[m] ? g / nDays[m] : NaN)
@@ -216,20 +216,20 @@ function fieldDay(tides, place, clock, L, day, below, shift, reach = 30) {
   const h = tides.series(place.c, place.plat, ta, step, n), { lat, lon } = place;
   const mark = (e, kind) => { const local = clock.local(e.t), s = sunAt(e.t, lat, lon); return { ...e, kind, local, day: dayOf(local), elev: s.elev, hour: s.hour, light: s.elev > -below }; };
   const lo = extrema(h, ta, step, 1, L.prom).map(e => mark(e, 'low')), hi = extrema(h, ta, step, -1, L.prom).map(e => mark(e, 'high'));
-  const light = lo.filter(e => e.light), best = d => light.filter(e => e.day === d).reduce((p, e) => !p || e.h < p.h ? e : p, null);
+  const any = L.any, use = lo.filter(e => any || e.light), best = d => use.filter(e => e.day === d).reduce((p, e) => !p || e.h < p.h ? e : p, null);
   const mid = L.mid + shift;   // (a level the tide without the pressure effect reaches when the real water is at L.mid)
-  const work = (e, level) => both(dryWindow(h, ta, step, e.t, level + shift), lightWindow(e.t, lat, lon, below));
+  const work = (e, level) => { const dry = dryWindow(h, ta, step, e.t, level + shift); return any ? dry : both(dry, lightWindow(e.t, lat, lon, below)); };
   const span = w => w && w.map(t => clock.local(t));
   const days = [];
-  for (let d = day - reach; d <= day + reach; d++) { const e = best(d); days.push(e ? { day: d, local: e.local, h: e.h, lowerThan: lowerThan(L, e.h), work: Math.abs(d - day) <= 7 ? span(work(e, L.mid)) : undefined } : { day: d }); }
-  const low = best(day), out = { day, days, low: null };
+  for (let d = day - reach; d <= day + reach; d++) { const e = best(d); days.push(e ? { day: d, local: e.local, h: e.h, light: e.light, lowerThan: lowerThan(L, e.h), work: Math.abs(d - day) <= 7 ? span(work(e, L.mid)) : undefined } : { day: d }); }
+  const low = best(day), out = { day, any, days, low: null };
   // the water through the day, by its local clock
   const cut = (d0, d1, every) => { const v = []; for (let l = d0 * DAY; l <= d1 * DAY; l += every) { const t = clock.instant(l); v.push([l, interp(h, ta, step, t)]); } return v; };
   out.curve = cut(day, day + 1, 300);
   out.around = cut(day - 3, day + 5, 1200);
-  out.aroundLows = light.filter(e => e.day >= day - 3 && e.day < day + 5);
+  out.aroundLows = use.filter(e => e.day >= day - 3 && e.day < day + 5);
   out.tides = lo.concat(hi).filter(e => Math.abs(e.day - day) <= 1).sort((a, b) => a.t - b.t);
-  out.month = light.filter(e => Math.abs(e.day - day) <= 14);
+  out.month = use.filter(e => Math.abs(e.day - day) <= 14);
   out.range = out.curve.reduce((p, v) => Math.max(p, v[1]), -9e9) - out.curve.reduce((p, v) => Math.min(p, v[1]), 9e9);
   const noon = clock.instant(day * DAY + 43200), sm = mod(solarMinutes(noon, lon, sun(noon).eot), 1440), t12 = noon + (720 - sm) * 60;   // solar noon
   out.sun = span(lightWindow(t12, lat, lon, 0.833)); out.light = span(lightWindow(t12, lat, lon, below));
@@ -238,6 +238,7 @@ function fieldDay(tides, place, clock, L, day, below, shift, reach = 30) {
   Object.assign(out, {
     low: { ...low, lowerThan: lowerThan(L, low.h), daysAYear: daysAYear(L, low.h) }, best: near,
     hours: [L.lower, L.mid, L.upper].map(v => ({ dry: span(dryWindow(h, ta, step, low.t, v + shift)), work: span(work(low, v)) })),
+    other: lo.filter(e => e.day === day && e.t !== low.t).reduce((p, e) => !p || e.h < p.h ? e : p, null),
     rise: interp(h, ta, step, low.t + 7200) - low.h
   });
   // when each height above the water at the low is out of the water

@@ -35,10 +35,11 @@ const jobs = {
     const had = new Set(data.head.sites.filter(s => s.status === 'installed').map(s => s.site)), w = await (await (await root()).getFileHandle(LIST, { create: true })).createSyncAccessHandle(); try { w.truncate(0); w.write(new TextEncoder().encode(t), { at: 0 }); w.flush(); } finally { w.close(); }
     useSites(l); return { info: info(), fresh: l.sites.filter(s => s.status === 'installed' && !had.has(s.site)).map(s => s.label) };
   },
-  async place({ q, below }) {
+  // any: all low tides count, not only those of daytime; what was calculated for the same place is kept
+  async place({ q, below, any }) {
     const p = await data.place(q); if (!p) return null;
-    const clock = new Calc.Clock(p.tz), L = Calc.longTerm(data.tides, p, clock, below, data.head.years);
-    now = { p, clock, L, below };
+    const key = [p.lat, p.lon, p.tz, below].join(), kept = now && now.key === key ? now.kept : {}, clock = new Calc.Clock(p.tz), L = kept[any] ||= Calc.longTerm(data.tides, p, clock, below, data.head.years, any);
+    now = { p, clock, L, below, key, kept };
     const { c, ...show } = p, { sorted, dayLows, ...long } = L;
     return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
   },

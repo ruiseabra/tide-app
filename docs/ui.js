@@ -31,9 +31,21 @@ const longDay = d => `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 const iso = d => dt(d * 86400).toISOString().slice(0, 10), usualHpa = () => S.place.v.pressure_hpa, shift = () => S.hpa === null ? 0 : (S.hpa - usualHpa()) * K;
 const usualHour = () => { const v = S.place.v; return !'VD'.includes(S.place.code[0]) && v.extreme_hour_r >= 0.5 ? v.extreme_hour : null; };
 
+// low tides of daytime only, or any
+const inDay = o => o.any ? '' : ', in daytime';
+const hmOn = t => { const k = Math.floor(t / 86400) - S.day; return hm(t) + (k ? ` (${num(k, 0).replace(/^(\d)/, '+$1')})` : ''); };   // (-1), (+1): the day before or after
+const allDay = w => w[1] - w[0] > 88200;
+const whenBar = () => S.paper ? '' : `<div class="seg" role="group" aria-label="Low tides to consider">${[[false, 'Daytime lows'], [true, 'Any low tide']].map(([k, n]) => `<button data-any="${k}" class="${!!S.set.any === k ? 'on' : ''}" aria-pressed="${!!S.set.any === k}">${n}</button>`).join('')}</div>`;
+async function setAny(v) {
+  if (v === !!S.set.any) return; S.set.any = v; store.set('settings', S.set); const p = S.place;
+  for (const b of document.querySelectorAll('[data-any]')) { const on = b.dataset.any === String(v); b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); }
+  let r; try { r = await busy(ask('place', { q: S.recent[0], below: S.set.below, any: v })); } catch (e) { return toast(e.message); }
+  if (S.place !== p || S.set.any !== v) return; S.L = r.long; S.at = undefined; await setDay(S.wanted, true);
+}
+
 // ---------------------------------------------------------------- place and day
 async function openPlace(q, day) {
-  let r; try { r = await busy(ask('place', { q, below: S.set.below })); } catch (e) { return toast(e.message); }
+  let r; try { r = await busy(ask('place', { q, below: S.set.below, any: !!S.set.any })); } catch (e) { return toast(e.message); }
   if (!r) return toast('No tide data within 60 km of there.');
   S.place = r.place; S.L = r.long; S.today = r.today; S.hpa = null; S.pick = 20; S.at = undefined;
   const c = colour(r.place.code), st = document.documentElement.style, light = 1.05 / (lum(c) + 0.05) >= 3;
@@ -118,17 +130,18 @@ function drawStrip() {
 const VIEWS = {
   day() {
     const { D, L, place: p } = S, l = D.low; if (!l) return noLow();
-    const r = l.lowerThan, u = usualHour(), dh = l.hour - 12, W = D.hours[1].work;
-    const row = (n, i) => { const w = D.hours[i].work, d = D.hours[i].dry; return w ? fact(n, `${hm(w[0])} to ${hm(w[1])}`, [span((w[1] - w[0]) / 3600) + ' to work', w[1] < d[1] - 60 ? 'Until dark: the water is back later' : w[0] > d[0] + 60 ? 'From first light' : '']) : fact(n, 'Stays under water'); };
-    return card('', '', `<p class="big">${hm(l.local)} <small>${num(l.h)} m</small></p><p class="lead2">Low tide, from mean sea level</p><dl>` +
-      fact('How low', (r >= 0.9 ? 'Very low' : r >= 0.7 ? 'Good' : r >= 0.4 ? 'Average' : 'Poor') + ' for this site', `Lower than ${pct(r)} of daytime lows`) +
+    const r = l.lowerThan, u = l.light ? usualHour() : null, dh = l.light ? l.hour - 12 : (l.hour + 12) % 24 - 12, W = D.hours[1].work, o = D.any && D.other;
+    const row = (n, i) => { const w = D.hours[i].work, d = D.hours[i].dry; return w ? fact(n, allDay(w) ? 'Dry all day' : `${hmOn(w[0])} to ${hmOn(w[1])}`, allDay(w) ? '' : [span((w[1] - w[0]) / 3600) + ' to work', w[1] < d[1] - 60 ? 'Until dark: the water is back later' : '', w[0] > d[0] + 60 ? 'From first light' : '']) : fact(n, 'Stays under water'); };
+    return whenBar() + card('', '', `<p class="big">${hm(l.local)} <small>${num(l.h)} m</small></p><p class="lead2">Low tide${!D.any ? '' : l.light ? ' in daytime' : ' at night'}, from mean sea level</p><dl>` +
+      fact('How low', (r >= 0.9 ? 'Very low' : r >= 0.7 ? 'Good' : r >= 0.4 ? 'Average' : 'Poor') + ' for this site', `Lower than ${pct(r)} of ${lowsOf(D)}`) +
       fact('How often', l.daysAYear < 1 ? 'Less than one day a year' : `About ${Math.round(l.daysAYear)} days a year`, 'This low or lower') +
-      fact('Sun', l.elev >= 3 ? Math.round(l.elev) + '\u00b0 high' : l.elev > -1 ? 'On the horizon' : 'Just below the horizon', Math.abs(dh) < 0.25 ? 'At solar noon' : span(dh) + (dh < 0 ? ' before' : ' after') + ' solar noon') +
+      fact('Sun', l.elev >= 3 ? Math.round(l.elev) + '\u00b0 high' : l.elev > -1 ? 'On the horizon' : l.elev > -6 ? 'Just below the horizon' : Math.round(-l.elev) + '\u00b0 below the horizon', (n => Math.abs(dh) < 0.25 ? 'At ' + n : span(dh) + (dh < 0 ? ' before ' : ' after ') + n)(l.light ? 'solar noon' : 'solar midnight')) +
+      (o ? fact('Other low', `${hm(o.local)}, ${num(o.h)} m`, o.light ? 'In daytime' : 'At night') : '') +
       (u !== null ? fact('Usual hour', Math.abs(l.hour - u) < 0.75 ? 'About this one' : span(l.hour - u) + (l.hour > u ? ' earlier' : ' later'), 'For the lowest lows near midday') : '') +
       (D.best && D.best.day !== S.day ? fact('Best nearby', `${wd(D.best.day)} ${dm(D.best.day)}, ${hm(D.best.local)}`, `${num(D.best.h)} m, within two weeks`) : '') + '</dl>') +
-      card('The day at a glance', 'Yellow: middle of the mid-shore dry, in daytime. Grey band: mid-shore. Dark: night', Charts.day(D, L, shift())) +
-      card('Working hours', '', `<p class="big">${W ? `${hm(W[0])}<small> to </small>${hm(W[1])}` : '<small>Under water all day</small>'}</p><p class="lead2">Middle of the mid-shore out of the water, in daytime</p><dl>${row('Lower edge', 0)}${row('Upper edge', 2)}${fact('Water back', `${num(D.rise)} m up in 2 h`, 'After the low tide')}${D.sun ? fact('Sun up', D.sun[1] - D.sun[0] >= 86000 ? 'All day' : `${hm(D.sun[0])} to ${hm(D.sun[1])}`, D.sun[1] - D.sun[0] < 86000 ? span((D.sun[1] - D.sun[0]) / 3600) : '') : fact('Sun up', 'Not this day')}</dl>`) +
-      card('If the day has to change', 'Lowest daytime low of each day. Dry: middle of the mid-shore, in daytime' + (S.paper ? '' : '. Tap a day to open it'), '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local), d.h === undefined ? '' : num(d.h), d.work ? `${hm(d.work[0])}\u2013${hm(d.work[1])}` : '\u2013', hcell(d.work)] }))) + '</div>');
+      card('The day at a glance', `Yellow: middle of the mid-shore dry${inDay(D)}. Grey band: mid-shore. Dark: night`, Charts.day(D, L, shift())) +
+      card('Working hours', '', `<p class="big">${!W ? '<small>Under water all day</small>' : allDay(W) ? '<small>Dry all day</small>' : `${hm(W[0])}<small> to </small>${hm(W[1])}`}</p><p class="lead2">Middle of the mid-shore out of the water${inDay(D)}${W && !allDay(W) && Math.floor(W[1] / 86400) > S.day ? ', until the next day' : W && !allDay(W) && Math.floor(W[0] / 86400) < S.day ? ', from the day before' : ''}</p><dl>${row('Lower edge', 0)}${row('Upper edge', 2)}${fact('Water back', `${num(D.rise)} m up in 2 h`, 'After the low tide')}${D.sun ? fact('Sun up', D.sun[1] - D.sun[0] >= 86000 ? 'All day' : `${hm(D.sun[0])} to ${hm(D.sun[1])}`, D.sun[1] - D.sun[0] < 86000 ? span((D.sun[1] - D.sun[0]) / 3600) : '') : fact('Sun up', 'Not this day')}</dl>`) +
+      card('If the day has to change', `Lowest ${D.any ? 'low tide' : 'daytime low'} of each day${D.any ? ' (n: at night)' : ''}. Dry: middle of the mid-shore${inDay(D)}` + (S.paper ? '' : '. Tap a day to open it'), '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local) + (D.any && !d.light ? ' n' : ''), d.h === undefined ? '' : num(d.h), !d.work ? '\u2013' : allDay(d.work) ? 'all day' : `${hm(d.work[0])}\u2013${hm(d.work[1])}`, d.work && allDay(d.work) ? '' : hcell(d.work)] }))) + '</div>');
   },
   mid() {
     const { D, L, place: p } = S, l = D.low; if (S.at === undefined) S.at = l ? l.local : S.day * 86400 + 43200;
@@ -136,15 +149,15 @@ const VIEWS = {
     return (S.paper ? paperShore() : card('', '', '<div id="live"></div>')) +
       (l ? card('How far up is the mid-shore, by time?', 'Metres above the water; minus: under water', table(['Time', 'Lower', 'Middle', 'Upper'], D.table.map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local) + (r.low ? ' low' : ''), num(L.lower - r.water), num(L.mid - r.water), num(L.upper - r.water)] })))) +
         (u ? card('How far up is its middle, by air pressure?', `Metres above the water; columns: hPa at sea level (usual here: ${Math.round(u)})`, table(['Time', ...steps(p).map(String)], D.table.filter(r => Math.abs(r.local - l.local) <= 7500).map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local), ...steps(p).map(h => num(L.mid - r.water + (h - u) * K - shift()))] })))) : '') +
-        card('When is each height out of the water?', "Height above the water at this day's low; grey: mid-shore. \u22121, +1: the day before or after", table(['Height', 'Out at', 'Back at', 'h:min'], [...D.heights].reverse().map(h => { const w = h.dry, at = t => { const k = Math.floor(t / 86400) - S.day; return hm(t) + (k ? ` (${num(k, 0).replace(/^(\d)/, '+$1')})` : ''); }; return { c: h.mid ? 'g' : '', v: !w ? [h.above.toFixed(1) + ' m', '\u2013', '\u2013', '\u2013'] : w[1] - w[0] > 88200 ? [h.above.toFixed(1) + ' m', 'dry all day', '', ''] : [h.above.toFixed(1) + ' m', at(w[0]), at(w[1]), hcell(w)] }; }))) : '') +
+        card('When is each height out of the water?', "Height above the water at this day's low; grey: mid-shore. \u22121, +1: the day before or after", table(['Height', 'Out at', 'Back at', 'h:min'], [...D.heights].reverse().map(h => { const w = h.dry; return { c: h.mid ? 'g' : '', v: !w ? [h.above.toFixed(1) + ' m', '\u2013', '\u2013', '\u2013'] : w[1] - w[0] > 88200 ? [h.above.toFixed(1) + ' m', 'dry all day', '', ''] : [h.above.toFixed(1) + ' m', hmOn(w[0]), hmOn(w[1]), hcell(w)] }; }))) : '') +
       card('Shore levels', 'Metres from mean sea level. Bars: how often the water is at each level; grey: mid-shore', Charts.levels(L, D, shift()) + `<dl>${fact('Mid-shore length', num(len) + ' m')}${fact('Tidal range', num(D.range) + ' m, ' + dm(S.day), num(L.highest - L.lowest) + ' m, full range')}</dl>`);
   },
   tides() {
     const { D, L } = S, seg = S.paper ? '' : `<div class="seg"><button data-seg="near" class="${S.seg === 'near' ? 'on' : ''}">Around the day</button><button data-seg="long" class="${S.seg === 'long' ? 'on' : ''}">Long term</button></div>`, m = dt(S.day * 86400).getUTCMonth(), l = D.low;
     if (S.seg === 'near') return seg + card('High and low tides', "To middle: metres above (+) or below (\u2212) the mid-shore's middle", table(['Day', 'Time', 'Tide', 'm', 'To middle'], D.tides.map(e => ({ c: e.day === S.day ? 'f' : '', v: [`${wd(e.day)} ${dm(e.day)}`, hm(e.local), e.kind === 'low' ? 'Low' : 'High', num(e.h), num(e.h - L.mid).replace(/^(\d)/, '+$1')] })))) +
-      card('Water level (m)', 'Circles: daytime low tides; grey band: mid-shore', Charts.around(D, L)) + card('Daytime lows two weeks either side (m)', 'Dashed: a tenth of all daytime lows are lower', Charts.month(D, L));
-    return seg + (L.lowHist ? card('How low daytime lows get (m)', l ? `Line: this day's low, lower than ${pct(l.lowerThan)} of them` : '', Charts.hist(L.lowHist, l && l.h, 'Heights of daytime lows')) + card('Hour of daytime lows (m)', 'Hours from solar noon.' + (usualHour() !== null ? ' Thick line: usual hour of the lowest lows near midday' : ''), Charts.cloud(L, D, 'hour', usualHour())) + card('Daytime lows through the year (m)', 'Lines: the lowest and highest of each time of the year', Charts.cloud(L, D, 'doy')) : '') +
-      card('Daily tidal ranges (m)', 'Highest minus lowest water; line: this day', Charts.hist(L.rangeHist, D.range, 'Daily tidal ranges', true)) + card('Tidal range, year by year (m)', 'Lowest and highest tide of each year; grey: mid-shore', Charts.years(L)) + card('Chance of a workable day, by month', 'Days with 3 h or more of daytime with the middle dry', Charts.bars(L.chance, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
+      card('Water level (m)', `Circles: ${lowsOf(D)}; grey band: mid-shore`, Charts.around(D, L)) + card(LowsOf(D) + ' two weeks either side (m)', `Dashed: a tenth of all ${lowsOf(D)} are lower`, Charts.month(D, L));
+    return seg + (L.lowHist ? card(`How low ${lowsOf(L)} get (m)`, l ? `Line: this day's low, lower than ${pct(l.lowerThan)} of them` : '', Charts.hist(L.lowHist, l && l.h, 'Heights of ' + lowsOf(L))) + card(`Hour of ${lowsOf(L)} (m)`, 'Hours from solar noon.' + (usualHour() !== null ? ' Thick line: usual hour of the lowest lows near midday' : ''), Charts.cloud(L, D, 'hour', usualHour())) + card(LowsOf(L) + ' through the year (m)', 'Lines: the lowest and highest of each time of the year', Charts.cloud(L, D, 'doy')) : '') +
+      card('Daily tidal ranges (m)', 'Highest minus lowest water; line: this day', Charts.hist(L.rangeHist, D.range, 'Daily tidal ranges', true)) + card('Tidal range, year by year (m)', 'Lowest and highest tide of each year; grey: mid-shore', Charts.years(L)) + card('Chance of a workable day, by month', L.any ? 'Days with 3 h or more with the middle dry, day or night' : 'Days with 3 h or more of daytime with the middle dry', Charts.bars(L.chance, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
   },
   logger() {
     const { L } = S, mid = L.mid, m = dt(S.day * 86400).getUTCMonth(), st = (L.highest - L.lowest) / 12, step = st >= 0.5 ? 1 : st >= 0.2 ? 0.5 : st >= 0.1 ? 0.2 : 0.1, rows = [];
@@ -174,7 +187,7 @@ const VIEWS = {
 };
 const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
 const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
-const noLow = () => card('No daytime low tide', '', `<p class="lead2">No low tide comes in daylight at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
+const noLow = () => whenBar() + card(S.D.any ? 'No low tide' : 'No daytime low tide', '', `<p class="lead2">No low tide comes${S.D.any ? '' : ' in daylight'} at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
 // ---------------------------------------------------------------- the map tab
 const SHOTS = [['satNear', 'Satellite, close', 800], ['satFar', 'Satellite, far', 12000]];
@@ -207,7 +220,7 @@ async function makePdf() {
   const p = S.place, box = $('paper'), code = codeOf(p) || 'site', name = `${code}_${iso(S.day)}.pdf`, head = t => `<h2 class="sec">${esc(t)}</h2>`, seg = S.seg, c = S.D.around, lo = Math.min(...c.map(v => v[1])), hi = Math.max(...c.map(v => v[1])), X = v => (v[0] - c[0][0]) / (c[c.length - 1][0] - c[0][0]) * 390, Y = v => 50 - (v - lo) / (hi - lo) * 42;
   S.paper = true; let h;
   try {
-    h = `<div class="top"><h1>${esc(title(p))}</h1><p><b>${esc(code)}</b></p><p>${esc(coord(p.lat, p.lon))}</p><p>Compared with the tides of ${S.L.years.join('\u2013')}</p></div><svg class="wave" viewBox="0 0 390 56"><path class="w1" d="${path(c.map(v => [X(v), Y(v[1])]))}L390 56L0 56Z"/><path class="w2" d="${path(c.map(v => [X(v), Y(v[1])]))}"/>${S.D.low ? dot(X([S.D.low.local]), Y(S.D.low.h)) : ''}</svg><div class="pic"></div>` +
+    h = `<div class="top"><h1>${esc(title(p))}</h1><p><b>${esc(code)}</b></p><p>${esc(coord(p.lat, p.lon))}</p><p>Compared with the tides of ${S.L.years.join('\u2013')}</p>${S.L.any ? '<p>Low tides of day and night</p>' : ''}</div><svg class="wave" viewBox="0 0 390 56"><path class="w1" d="${path(c.map(v => [X(v), Y(v[1])]))}L390 56L0 56Z"/><path class="w2" d="${path(c.map(v => [X(v), Y(v[1])]))}"/>${S.D.low ? dot(X([S.D.low.local]), Y(S.D.low.h)) : ''}</svg><div class="pic"></div>` +
       head(`Field day: ${longDay(S.day)}`) + (S.hpa !== null ? `<p class="hpa">Heights and hours for ${S.hpa} hPa (usual here: ${Math.round(usualHpa())})</p>` : '') + VIEWS.day() + head('Mid-shore') + VIEWS.mid(); S.seg = 'near'; h += head('Around the field day') + VIEWS.tides() + head('Where to put the logger') + VIEWS.logger(); S.seg = 'long'; h += head('Long term') + VIEWS.tides() + head('Tide type and site') + VIEWS.site();
   } finally { S.paper = false; S.seg = seg; }
   box.innerHTML = h; for (const e of box.querySelectorAll('button')) { const d = document.createElement('div'); d.className = e.className; d.innerHTML = e.innerHTML; e.replaceWith(d); }
@@ -334,7 +347,7 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
