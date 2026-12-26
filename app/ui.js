@@ -1,0 +1,232 @@
+// The page: chooses the place and the day, and shows what the worker calculates.
+'use strict';
+const $ = id => document.getElementById(id), on = (e, t, f) => e.addEventListener(t, f);
+const store = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) { } } };
+const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []) };
+const K = 100 / (1025 * 9.81), TABS = {
+  day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
+  tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
+};
+
+// ---------------------------------------------------------------- worker
+const worker = new Worker('worker.js'), waiting = new Map(); let nextId = 1;
+worker.onmessage = ({ data: m }) => { const w = waiting.get(m.id); if (!w) return; if (m.progress !== undefined) return w.tell && w.tell(m.progress); waiting.delete(m.id); m.error ? w.no(new Error(m.error)) : w.yes(m.result); };
+const ask = (job, arg, tell) => new Promise((yes, no) => { const id = nextId++; waiting.set(id, { yes, no, tell }); worker.postMessage({ id, job, arg }); });
+let busyFor = 0; const busy = async p => { busyFor++; const t = setTimeout(() => $('busy').hidden = false, 120); try { return await p; } finally { clearTimeout(t); if (!--busyFor) $('busy').hidden = true; } };
+let toastT; function toast(msg, act, f) { const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>` + (act ? `<button>${esc(act)}</button>` : ''); t.hidden = false; clearTimeout(toastT); if (act) t.lastChild.onclick = () => { t.hidden = true; f(); }; else toastT = setTimeout(() => t.hidden = true, 4000); }
+
+// ---------------------------------------------------------------- words
+const coord = (lat, lon) => `${Math.abs(lat).toFixed(3)}\u00b0${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(3)}\u00b0${lon < 0 ? 'W' : 'E'}`;
+const span = h => { const m = Math.round(Math.abs(h) * 60); return m < 60 ? m + ' min' : m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : m / 60 + ' h'; };
+const short = h => h >= 72 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h', hcell = w => w ? ((m) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'))(Math.round((w[1] - w[0]) / 60)) : '\u2013';
+const pct = x => x > 0.99 ? Math.min(100 * x, 99.9).toFixed(1) + '%' : x < 0.005 ? 'less than 1%' : Math.round(100 * x) + '%', km = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k).toLocaleString('en') + ' km';
+const colour = code => S.info.colours[(code || '')[0]] || '#7a868d', inst = s => s.status === 'installed';
+const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+const legend = (t, l) => S.info.legend.find(x => x.trait === t && x.letter === l);
+const fact = (l, v, more) => `<dt>${esc(l)}</dt><dd>${esc(v)}${[].concat(more || []).filter(Boolean).map(m => `<span>${esc(m)}</span>`).join('')}</dd>`;
+const card = (title, sub, body) => `<section class="card">${title ? `<h2>${esc(title)}</h2>` : ''}${sub ? `<p class="sub">${esc(sub)}</p>` : ''}${body}</section>`;
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr class="${r.c || ''}" ${r.day !== undefined ? `data-day="${r.day}"` : ''}>${r.v.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const longDay = d => `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dt(d * 86400).getUTCDay()]} ${dm(d)} ${dt(d * 86400).getUTCFullYear()}`;
+const iso = d => dt(d * 86400).toISOString().slice(0, 10), usualHpa = () => S.place.v.pressure_hpa, shift = () => S.hpa === null ? 0 : (S.hpa - usualHpa()) * K;
+const usualHour = () => { const v = S.place.v; return !'VD'.includes(S.place.code[0]) && v.extreme_hour_r >= 0.5 ? v.extreme_hour : null; };
+
+// ---------------------------------------------------------------- place and day
+async function openPlace(q, day) {
+  let r; try { r = await busy(ask('place', { q, below: S.set.below })); } catch (e) { return toast(e.message); }
+  if (!r) return toast('No tide data within 60 km of there.');
+  S.place = r.place; S.L = r.long; S.today = r.today; S.hpa = null; S.pick = 20;
+  const c = colour(r.place.code), st = document.documentElement.style, light = 1.05 / (lum(c) + 0.05) >= 3;
+  st.setProperty('--tint', c); st.setProperty('--onTint', light ? '#fff' : '#1a1a1a'); st.setProperty('--tintText', 'color-mix(in srgb,' + c + ' 62%, var(--ink))');
+  const keep = { site: q.site, label: q.label, lat: q.lat, lon: q.lon, tz: q.site ? q.tz : undefined, country: q.country, status: q.status, code: r.place.code };
+  S.recent = [keep, ...S.recent.filter(x => !same(x, keep))].slice(0, 8); store.set('recent', S.recent);
+  hidePlaces(); $('app').hidden = false; drawHead(); await setDay(day ?? S.day ?? S.today);
+}
+const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+async function setDay(day, keepScroll) {
+  const lo = Date.UTC(2000, 2, 1) / 864e5, hi = Date.UTC(2060, 9, 1) / 864e5; day = Math.max(lo, Math.min(hi, day));
+  S.wanted = day; const D = await busy(ask('day', { day, shift: shift() })); if (S.wanted !== day) return;
+  const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) S.at = undefined;
+  store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
+}
+function drawHead() {
+  const p = S.place, fav = S.favs.some(f => same(f, p));
+  $('head').innerHTML = `<button class="ic" id="toPlaces" aria-label="Map and places"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button><button class="who" id="who"><h1>${esc(p.label || coord(p.lat, p.lon))}</h1><p>${esc([p.site, p.label ? coord(p.lat, p.lon) : 'Tide type ' + p.code].filter(Boolean).join(', '))}</p></button><button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+  $('toPlaces').onclick = $('who').onclick = showPlaces;
+  $('fav').onclick = () => {
+    if (fav) S.favs = S.favs.filter(f => !same(f, p)); else {
+      let label = p.label; if (!label) { label = prompt('Name this place', ''); if (label === null) return; label = label.trim() || undefined; }
+      S.favs.push({ ...S.recent[0], label }); if (label) { S.place.label = label; S.recent[0].label = label; store.set('recent', S.recent); }
+    }
+    store.set('favs', S.favs); store.set('last', { q: S.recent[0], day: S.day }); drawHead();
+  };
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, [n, s]]) => `<button data-tab="${k}" class="${k === S.tab ? 'on' : ''}" ${k === S.tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${s}</svg>${n}</button>`).join('');
+}
+function drawStrip() {
+  $('strip').innerHTML = S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('');
+  const s = $('strip'), b = s.querySelector('.sel'); s.scrollLeft = b.offsetLeft - s.clientWidth / 2 + 23;
+}
+
+// ---------------------------------------------------------------- sections
+const VIEWS = {
+  day() {
+    const { D, L, place: p } = S, l = D.low; if (!l) return noLow();
+    const r = l.lowerThan, u = usualHour(), dh = l.hour - 12, W = D.hours[1].work;
+    const row = (n, i) => { const w = D.hours[i].work, d = D.hours[i].dry; return w ? fact(n, `${hm(w[0])} to ${hm(w[1])}`, [span((w[1] - w[0]) / 3600) + ' to work', w[1] < d[1] - 60 ? 'Until dark: the water is back later' : w[0] > d[0] + 60 ? 'From first light' : '']) : fact(n, 'Stays under water'); };
+    return card('', '', `<p class="big">${hm(l.local)} <small>${num(l.h)} m</small></p><p class="lead2">Low tide, from mean sea level</p><dl>` +
+      fact('How low', (r >= 0.9 ? 'Very low' : r >= 0.7 ? 'Good' : r >= 0.4 ? 'Average' : 'Poor') + ' for this site', `Lower than ${pct(r)} of daytime lows`) +
+      fact('How often', l.daysAYear < 1 ? 'Less than one day a year' : `About ${Math.round(l.daysAYear)} days a year`, 'This low or lower') +
+      fact('Sun', l.elev >= 3 ? Math.round(l.elev) + '\u00b0 high' : l.elev > -1 ? 'On the horizon' : 'Just below the horizon', Math.abs(dh) < 0.25 ? 'At solar noon' : span(dh) + (dh < 0 ? ' before' : ' after') + ' solar noon') +
+      (u !== null ? fact('Usual hour', Math.abs(l.hour - u) < 0.75 ? 'About this one' : span(l.hour - u) + (l.hour > u ? ' earlier' : ' later'), 'For the lowest lows near midday') : '') +
+      (D.best && D.best.day !== S.day ? fact('Best nearby', `${wd(D.best.day)} ${dm(D.best.day)}, ${hm(D.best.local)}`, `${num(D.best.h)} m, within two weeks`) : '') + '</dl>') +
+      card('The day at a glance', 'Yellow: middle of the mid-shore dry, in daytime. Grey band: mid-shore. Dark: night', Charts.day(D, L, shift())) +
+      card('Working hours', '', `<p class="big">${W ? `${hm(W[0])}<small> to </small>${hm(W[1])}` : '<small>Under water all day</small>'}</p><p class="lead2">Middle of the mid-shore out of the water, in daytime</p><dl>${row('Lower edge', 0)}${row('Upper edge', 2)}${fact('Water back', `${num(D.rise)} m up in 2 h`, 'After the low tide')}${D.sun ? fact('Sun up', D.sun[1] - D.sun[0] >= 86000 ? 'All day' : `${hm(D.sun[0])} to ${hm(D.sun[1])}`, D.sun[1] - D.sun[0] < 86000 ? span((D.sun[1] - D.sun[0]) / 3600) : '') : fact('Sun up', 'Not this day')}</dl>`) +
+      card('If the day has to change', 'Lowest daytime low of each day. Dry: middle of the mid-shore, in daytime. Tap a day to open it', '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local), d.h === undefined ? '' : num(d.h), d.work ? `${hm(d.work[0])}\u2013${hm(d.work[1])}` : '\u2013', hcell(d.work)] }))) + '</div>');
+  },
+  mid() {
+    const { D, L, place: p } = S, l = D.low; if (S.at === undefined) S.at = l ? l.local : S.day * 86400 + 43200;
+    const u = usualHpa(), len = L.upper - L.lower;
+    return card('', '', '<div id="live"></div>') +
+      (l ? card('How far up is the mid-shore, by time?', 'Metres above the water; minus: under water', table(['Time', 'Lower', 'Middle', 'Upper'], D.table.map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local) + (r.low ? ' low' : ''), num(L.lower - r.water), num(L.mid - r.water), num(L.upper - r.water)] })))) +
+        (u ? card('How far up is its middle, by air pressure?', `Metres above the water; columns: hPa at sea level (usual here: ${Math.round(u)})`, table(['Time', ...steps(p).map(String)], D.table.filter(r => Math.abs(r.local - l.local) <= 7500).map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local), ...steps(p).map(h => num(L.mid - r.water + (h - u) * K - shift()))] })))) : '') +
+        card('When is each height out of the water?', "Height above the water at this day's low; grey: mid-shore. \u22121, +1: the day before or after", table(['Height', 'Out at', 'Back at', 'h:min'], [...D.heights].reverse().map(h => { const w = h.dry, at = t => { const k = Math.floor(t / 86400) - S.day; return hm(t) + (k ? ` (${num(k, 0).replace(/^(\d)/, '+$1')})` : ''); }; return { c: h.mid ? 'g' : '', v: !w ? [h.above.toFixed(1) + ' m', '\u2013', '\u2013', '\u2013'] : w[1] - w[0] > 88200 ? [h.above.toFixed(1) + ' m', 'dry all day', '', ''] : [h.above.toFixed(1) + ' m', at(w[0]), at(w[1]), hcell(w)] }; }))) : '') +
+      card('Shore levels', 'Metres from mean sea level. Bars: how often the water is at each level; grey: mid-shore', Charts.levels(L, D, shift()) + `<dl>${fact('Mid-shore length', num(len) + ' m')}${fact('Tidal range', num(D.range) + ' m, ' + dm(S.day), num(L.highest - L.lowest) + ' m, full range')}</dl>`);
+  },
+  tides() {
+    const { D, L } = S, seg = `<div class="seg"><button data-seg="near" class="${S.seg === 'near' ? 'on' : ''}">Around the day</button><button data-seg="long" class="${S.seg === 'long' ? 'on' : ''}">Long term</button></div>`, m = dt(S.day * 86400).getUTCMonth(), l = D.low;
+    if (S.seg === 'near') return seg + card('High and low tides', "To middle: metres above (+) or below (\u2212) the mid-shore's middle", table(['Day', 'Time', 'Tide', 'm', 'To middle'], D.tides.map(e => ({ c: e.day === S.day ? 'f' : '', v: [`${wd(e.day)} ${dm(e.day)}`, hm(e.local), e.kind === 'low' ? 'Low' : 'High', num(e.h), num(e.h - L.mid).replace(/^(\d)/, '+$1')] })))) +
+      card('Water level (m)', 'Circles: daytime low tides; grey band: mid-shore', Charts.around(D, L)) + card('Daytime lows two weeks either side (m)', 'Dashed: a tenth of all daytime lows are lower', Charts.month(D, L));
+    return seg + (L.lowHist ? card('How low daytime lows get (m)', l ? `Line: this day's low, lower than ${pct(l.lowerThan)} of them` : '', Charts.hist(L.lowHist, l && l.h, 'Heights of daytime lows')) + card('Hour of daytime lows (m)', 'Hours from solar noon.' + (usualHour() !== null ? ' Thick line: usual hour of the lowest lows near midday' : ''), Charts.cloud(L, D, 'hour', usualHour())) + card('Daytime lows through the year (m)', 'Lines: the lowest and highest of each time of the year', Charts.cloud(L, D, 'doy')) : '') +
+      card('Daily tidal ranges (m)', 'Highest minus lowest water; line: this day', Charts.hist(L.rangeHist, D.range, 'Daily tidal ranges', true)) + card('Tidal range, year by year (m)', 'Lowest and highest tide of each year; grey: mid-shore', Charts.years(L)) + card('Chance of a workable day, by month', 'Days with 3 h or more of daytime with the middle dry', Charts.bars(L.chance, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
+  },
+  logger() {
+    const { L } = S, mid = L.mid, m = dt(S.day * 86400).getUTCMonth(), st = (L.highest - L.lowest) / 12, step = st >= 0.5 ? 1 : st >= 0.2 ? 0.5 : st >= 0.1 ? 0.2 : 0.1, rows = [];
+    for (let k = Math.floor((L.highest - mid) / step); mid + k * step >= L.lowest; k--) { const v = mid + k * step, x = (v - L.lowest) / (L.highest - L.lowest) * 40, o = L.logger[Math.round(x)]; rows.push({ c: v >= L.lower - 1e-9 && v <= L.upper + 1e-9 ? 'g' : '', v: [k ? num(100 * k * step, 0).replace(/^(\d)/, '+$1') + ' cm' : 'Middle', Math.round(100 * o.wet) + '%', short(o.dry), short(o.under)] }); }
+    return card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>') + card('By height', 'From the middle of the mid-shore. Longest: in a row in a usual year, without waves', table(['Height', 'Under water', 'Longest dry', 'Longest wet'], rows)) +
+      card('Hours in the sun, by month', 'Mean hours a day out of the water with the sun up. Dashed: this month', Charts.sunHours(L, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
+  },
+  site() {
+    const { place: p, info } = S, v = p.v, c = p.code, [main, suf = ''] = c.split('-'), m = dt(S.day * 86400).getUTCMonth(), w = p.weather, u = usualHour(), h2 = h => { const x = Math.round(h * 60); return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+    const t = (tr, l, here) => { const x = legend(tr, l); return x ? `<div class="trait"><b>${l}</b><div><h3>${esc(x.name)}</h3><p>${esc(x.description)}</p>${here ? `<p class="here">Here: ${esc(here)}</p>` : ''}</div></div>` : ''; };
+    const letters = [...main.slice(1)].map(l => legend('range', l) ? t('range', l, v.range.toFixed(1) + ' m') : t('waves', l, v.rtr !== null ? v.rtr.toFixed(1) + ' times' : '')).join('');
+    const others = info.sites.filter(s => inst(s) && !same(s, p)), typed = others.filter(s => s.code), near = others.map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 4), sameType = typed.filter(s => s.code === c).length;
+    return card(`Tide type ${c}`, '', t('group', c[0], u !== null ? 'about ' + h2(u) + ' solar time' : '') + letters + [...suf].map(l => t('suffix', l)).join('') + `<p class="lead2" style="margin-top:12px">${v.weather_ratio !== null ? `Air pressure alone can move the water about ${(v.weather_ratio * v.range / 2).toFixed(1)} m up or down.` : ''} ${p.doubtful ? 'The tide model is known to be unreliable here: check with a tide table.' : ''}</p>`) +
+      card('About the site', '', '<dl>' + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, 'Clock: ' + p.tz]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + `<div class="row"><a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`) +
+      (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
+      card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
+      card('What CCTBON already covers', `Mean daily range (m) by latitude, installed sites; yellow: this one. ${sameType} of ${typed.length} have this tide type`, Charts.coverage(info.sites, p)) +
+      card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div>`) +
+      `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. Private use: don\u2019t pass the data file on. Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Not for navigation.</p>`;
+  }
+};
+const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
+const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
+const noLow = () => card('No daytime low tide', '', `<p class="lead2">No low tide comes in daylight at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
+
+function draw(keep) {
+  const m = $('main'), y = m.scrollTop;
+  m.innerHTML = (S.tab === 'site' ? '' : `<div class="day"><span>${longDay(S.day)}</span><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>`) +
+    (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Undo</button></div>` : '') + VIEWS[S.tab]();
+  m.scrollTop = keep ? y : 0;
+  if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
+}
+
+// the shore as the water moves: drag along the day
+function live() {
+  const box = $('live'), { D, L } = S, u = usualHpa();
+  box.innerHTML = `<p class="big" id="lv1"></p><p class="lead2" id="lv2"></p><div id="lvShore"></div><p class="sub lead2" style="margin:6px 0 0">Metres from the water, to scale${S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}. Drag along the day:</p><div class="scrub" id="lvDay"></div><div class="row">${D.low ? '<button class="btn" id="toLow">Low tide</button>' : ''}${S.day === S.today ? '<button class="btn" id="toNow">Now</button>' : ''}${u ? '<span class="step"><button id="pm" aria-label="Lower pressure">\u2212</button><b id="hpa"></b><button id="pp" aria-label="Higher pressure">+</button></span>' : ''}</div>`;
+  const show = () => {
+    const w = waterAt(D, S.at) - shift(), a = L.lower - w, b = L.upper - w, low = D.low && Math.abs(S.at - D.low.local) < 90;
+    $('lv1').innerHTML = b <= 0 ? '<small>Mid-shore under water</small>' : `${num(Math.max(a, 0))}<small> to </small>${num(b)}<small> m</small>`;
+    $('lv2').textContent = (b <= 0 ? `by ${num(-b)} to ${num(-a)} m` : a < 0 ? 'Above the water; its lower edge is under' : 'Mid-shore above the water') + ` at ${hm(S.at)}` + (low ? ', low tide' : '');
+    $('lvShore').innerHTML = Charts.shore(L, w, S.set.person, hm(S.at) + (low ? ' low tide' : ' water')); $('lvDay').innerHTML = Charts.day(D, L, shift(), S.at); if (u) $('hpa').textContent = (S.hpa ?? Math.round(u)) + ' hPa';
+  };
+  show();
+  drag($('lvDay'), e => { const r = $('lvDay').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 350 - 34) / 306; let t = S.day * 86400 + Math.round(Math.max(0, Math.min(1, x)) * 1440) * 60; if (D.low && Math.abs(t - D.low.local) < 420) t = D.low.local; S.at = t; show(); });
+  if ($('toLow')) $('toLow').onclick = () => { S.at = D.low.local; show(); };
+  if ($('toNow')) $('toNow').onclick = async () => { const o = new Date(), t = localNow(o); S.at = Math.max(S.day * 86400, Math.min((S.day + 1) * 86400, t)); show(); };
+  if (u) { let t; const move = k => { const at = S.at; S.hpa = Math.max(920, Math.min(1070, (S.hpa ?? Math.round(u)) + k)); if (S.hpa === Math.round(u)) S.hpa = null; show(); clearTimeout(t); t = setTimeout(async () => { await setDay(S.day, true); S.at = at; if (S.tab === 'mid') live(); }, 700); }; $('pm').onclick = () => move(-1); $('pp').onclick = () => move(1); }
+}
+function localNow(o) { const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: S.place.tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(o)) p[x.type] = +x.value; return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000; }
+function logLive() {
+  const { L } = S;
+  $('logLive').innerHTML = '<div class="read"><div><b id="g1"></b>under water</div><div><b id="g2"></b>longest dry</div><div><b id="g3"></b>longest wet</div></div><p class="lead2" id="g0"></p><div class="scrub v" id="lgPick"></div>';
+  const show = () => { const o = L.logger[S.pick], c = Math.round(100 * (o.level - L.mid)); $('g1').textContent = Math.round(100 * o.wet) + '%'; $('g2').textContent = short(o.dry); $('g3').textContent = short(o.under); $('g0').textContent = (Math.abs(c) < 1 ? 'At the middle of the mid-shore' : `${Math.abs(c)} cm ${c > 0 ? 'above' : 'below'} the middle`) + (o.level > L.upper + 1e-6 ? ', above the mid-shore' : o.level < L.lower - 1e-6 ? ', below the mid-shore' : ''); $('lgPick').innerHTML = Charts.picker(L, S.pick); };
+  show(); drag($('lgPick'), e => { const r = $('lgPick').getBoundingClientRect(), y = ((e.clientY - r.top) / r.width * 350 - 16) / 226; const j = Math.round(40 * (1 - Math.max(0, Math.min(1, y)))); if (j !== S.pick) { S.pick = j; show(); } });
+}
+function drag(el, f) { let id = null, q = null; const go = e => { q = e; if (!drag.r) drag.r = requestAnimationFrame(() => { drag.r = 0; f(q); }); }; on(el, 'pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); go(e); }); on(el, 'pointermove', e => { if (e.pointerId === id) go(e); }); for (const t of ['pointerup', 'pointercancel']) on(el, t, () => id = null); }
+
+// ---------------------------------------------------------------- choosing a place
+let map; const placeRow = (s, right = '') => `<button class="pl" data-place='${esc(JSON.stringify({ site: s.site, label: s.label, lat: s.lat, lon: s.lon, tz: s.tz, country: s.country, status: s.status })).replace(/'/g, '&#39;')}'><i class="c" style="background:${colour(s.code)}"></i><span>${esc(s.label || coord(s.lat, s.lon))}<small>${esc([s.site, s.country, s.status === 'planned' ? 'planned' : '', s.code].filter(Boolean).join(', '))}</small></span><em>${esc(right)}</em></button>`;
+function showPlaces() { $('places').hidden = false; $('closePlaces').hidden = !S.place; map.resize(); if (S.place) { map.pick = S.place; map.go(S.place.lat, S.place.lon, Math.max(map.z, 7)); } sheetHome(); }
+function hidePlaces() { $('places').hidden = true; $('q').value = ''; $('q').blur(); }
+function sheetHome() {
+  const r = S.recent.filter(x => !S.favs.some(f => same(f, x))).slice(0, 4);
+  $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(s => placeRow(s)).join('') : '') + (r.length ? '<h3>Recent</h3>' + r.map(s => placeRow(s)).join('') : '') + (S.favs.length || r.length ? '' : '<h2>Choose a shore</h2><p>Tap the coast or a CCTBON site on the map, or search by name. Colours: tide types.</p>');
+}
+async function tapped(t) {
+  if (t.site) { const s = t.site; map.pick = s; map.draw(); $('sheet').innerHTML = `<h2>${esc(s.label)}</h2><p>${esc([s.site, s.country, inst(s) ? 'installed' : 'planned', s.code ? 'tide type ' + s.code : 'no tide type'].filter(Boolean).join(', '))}</p>${s.range !== null ? `<p>Mean daily range ${s.range.toFixed(1)} m</p>` : ''}<div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(s); return; }
+  const n = await ask('near', t); if (!n) { map.pick = null; map.draw(); $('sheet').innerHTML = '<h2>No coast here</h2><p>Tap closer to the shore.</p>'; return; }
+  const q = t.exact ? { lat: t.lat, lon: t.lon } : n.km > 5 ? { lat: +n.lat.toFixed(4), lon: +n.lon.toFixed(4) } : { lat: +t.lat.toFixed(4), lon: +t.lon.toFixed(4) };
+  map.pick = q; map.draw(); $('sheet').innerHTML = `<h2>${coord(q.lat, q.lon)}</h2><p>${esc([legend('group', n.code[0])?.name, 'tide type ' + n.code].filter(Boolean).join(', '))}</p><p>${n.km > 5 && !t.exact ? 'Moved to the nearest coast with tide data, ' + km(n.km) + ' away' : 'Tide data ' + km(n.km) + ' away'}</p><div class="row"><button class="btn main" id="openIt">Open</button></div>`; $('openIt').onclick = () => openPlace(q);
+}
+function search() {
+  const s = $('q').value.trim(), plain = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (!s) return sheetHome();
+  const c = s.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[,;\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWO])?$/i);
+  if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { map.go(lat, lon, 9.5); return tapped({ lat, lon, exact: true }); } }
+  const k = plain(s), score = x => { const l = plain(x.label), i = plain(x.site); return i === k ? 0 : l.startsWith(k) || i.startsWith(k) ? 1 : l.split(/[\s-]/).some(w => w.startsWith(k)) ? 2 : l.includes(k) || i.includes(k) ? 3 : plain(x.country || '') === k ? 4 : 9; };
+  const r = S.info.sites.map(x => [score(x) + (inst(x) ? 0 : 0.5), x]).filter(v => v[0] < 9).sort((a, b) => a[0] - b[0] || a[1].label.localeCompare(b[1].label)).slice(0, 30);
+  $('sheet').innerHTML = r.length ? '<h3>CCTBON sites</h3>' + r.map(v => placeRow(v[1])).join('') : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>';
+}
+
+// ---------------------------------------------------------------- start
+function welcome(err) {
+  const w = $('welcome'), alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent); w.hidden = false;
+  const wave = (a, y, o) => `<path fill="#a9d2e6" opacity="${o}" d="M0 ${y}${Array.from({ length: 41 }, (_, i) => `L${i * 10} ${(y - a * Math.sin(i / 3.3) - a * 0.4 * Math.sin(i / 1.9)).toFixed(1)}`).join('')}L400 300L0 300Z"/>`;
+  w.innerHTML = `<svg viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">${wave(34, 120, .16)}${wave(24, 165, .22)}${wave(16, 210, .3)}</svg><h1>Tides and shore heights, offline</h1>` + (err ? `<p class="err">${esc(err)}</p>` : '') +
+    (ios && !alone ? '<p>First add this page to your Home Screen: tap Share, then Add to Home Screen. Then open it from there and load the data file.</p>' : '<p>Load the data file (tides.ctd) once, from Files or iCloud Drive. It stays on this phone and is never sent anywhere.</p>') + `<label class="btn main">Choose the data file<input type="file" id="file" hidden></label>`;
+  on($('file'), 'change', e => e.target.files[0] && loadData(e.target.files[0]));
+}
+async function loadData(file) {
+  const w = $('welcome'); w.hidden = false; w.innerHTML = '<h1>Copying the data</h1><p id="ps">Keep the app open.</p><progress max="1" value="0" id="pg"></progress>';
+  try { if (navigator.storage.persist) navigator.storage.persist().catch(() => { }); const i = await ask('load', { file }, x => { const p = $('pg'); if (p) p.value = x; }); await begin(i); } catch (e) { welcome(e.message); }
+}
+async function begin(info) {
+  S.info = info; $('welcome').hidden = true; map.setup(info, await ask('pixels'));
+  const last = store.get('last'), given = new URLSearchParams(location.search);   // ?lat=..&lon=..&day=2030-06-15, or ?site=ptcor
+  const day = given.get('day') ? Date.parse(given.get('day')) / 864e5 : undefined, s = given.get('site') && info.sites.find(x => x.site === given.get('site'));
+  if (location.search) history.replaceState(null, '', location.pathname);
+  if (s) return openPlace(s, day); if (given.get('lat')) return openPlace({ lat: +given.get('lat'), lon: +given.get('lon'), label: given.get('name') || undefined }, day);
+  if (last && last.q) { await openPlace(last.q); if (S.place) return; }
+  showPlaces();
+}
+function events() {
+  on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; S.tab = b.dataset.tab; store.set('tab', S.tab); drawHead(); draw(); });
+  on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
+  on($('main'), 'click', e => {
+    const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g) { S.seg = g.dataset.seg; draw(); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+  });
+  on($('main'), 'change', async e => {
+    const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
+    if (t.id === 'person') { S.set.person = t.value === 'none' ? null : +t.value; store.set('settings', S.set); }
+    if (t.id === 'below') { S.set.below = +t.value; store.set('settings', S.set); await openPlace(S.recent[0], S.day); }
+  });
+  // swipe sideways to the next or previous day
+  let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });
+  on($('sheet'), 'click', e => { const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
+  on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') $('q').blur(); }); $('closePlaces').onclick = hidePlaces;
+  $('gps').onclick = () => { if (!navigator.geolocation) return toast('This phone gives no position.'); busy(new Promise(r => navigator.geolocation.getCurrentPosition(p => { const { latitude: lat, longitude: lon } = p.coords; map.me = { lat, lon }; map.go(lat, lon, 10); tapped({ lat, lon }); r(); }, () => { toast('No position. Allow location for this app in Settings.'); r(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }))); };
+  on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => map.draw());
+}
+async function updates() {
+  if (!('serviceWorker' in navigator)) return; let asked = false; on(navigator.serviceWorker, 'controllerchange', () => { if (asked) location.reload(); });
+  try {
+    const r = await navigator.serviceWorker.register('sw.js'), offer = w => { if (w && navigator.serviceWorker.controller) toast('A new version is ready.', 'Update', () => { asked = true; w.postMessage('update'); }); };
+    offer(r.waiting); on(r, 'updatefound', () => { const w = r.installing; on(w, 'statechange', () => { if (w.state === 'installed') offer(w); }); });
+  } catch (e) { }
+}
+(async () => {
+  map = new TideMap($('map'), ask, tapped); events(); updates();
+  try { const i = await ask('open'); if (i) await begin(i); else welcome(); } catch (e) { welcome(e.message); }
+})();

@@ -1,0 +1,4 @@
+*.ctd
+*.bin
+*.csv
+node_modules

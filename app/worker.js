@@ -1,0 +1,51 @@
+// Keeps the data file (in the app's private storage) and does the calculations, away from the page.
+'use strict';
+importScripts('calc.js', 'data.js');
+const FILE = 'tides.ctd';
+let data = null, now = null;   // now: the place in use, with its long-term numbers
+const root = () => navigator.storage.getDirectory();
+
+const jobs = {
+  async open() {
+    let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
+    if (!f.size) return null;
+    data = await Data.open(f); now = null; return info();
+  },
+  async load({ file }, tell) {
+    const head = await readHeader(file), dir = await root(), tmp = await dir.getFileHandle(FILE, { create: true });
+    const w = await tmp.createSyncAccessHandle();
+    try {
+      w.truncate(0); const part = 4 << 20;
+      for (let o = 0; o < file.size; o += part) {   // (the first 4 bytes last: a copy cut short is never taken for good)
+        const b = new Uint8Array(await file.slice(o, o + part).arrayBuffer()); if (!o) b.fill(0, 0, 4);
+        w.write(b, { at: o }); tell(Math.min(1, (o + part) / file.size));
+      }
+      w.write(new Uint8Array(await file.slice(0, 4).arrayBuffer()), { at: 0 }); w.flush();
+    } catch (e) { w.truncate(0); throw e; } finally { w.close(); }
+    return jobs.open();
+  },
+  async place({ q, below }) {
+    const p = await data.place(q); if (!p) return null;
+    const clock = new Calc.Clock(p.tz), L = Calc.longTerm(data.tides, p, clock, below, data.head.years);
+    now = { p, clock, L, below };
+    const { c, ...show } = p, { sorted, dayLows, ...long } = L;
+    return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
+  },
+  day({ day, shift }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift); },
+  near({ lat, lon }) {
+    const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
+    const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };
+  },
+  tile({ level, key }) { return data.tile(level, key); },
+  // coastal pixels with the letter of their main tide type, for the map
+  pixels() {
+    const n = data.ids.length, g = data.head.levels.map(l => l.charCodeAt(0)), group = new Uint8Array(n); for (let i = 0; i < n; i++) group[i] = g[data.code[i]];
+    return { ids: data.ids.slice(), group };
+  }
+};
+function info() { const h = data.head; return { built: h.built, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
+
+onmessage = async ({ data: m }) => {
+  try { const r = await jobs[m.job](m.arg || {}, x => postMessage({ id: m.id, progress: x })); postMessage({ id: m.id, result: r }); }
+  catch (e) { postMessage({ id: m.id, error: String(e && e.message || e) }); }
+};
