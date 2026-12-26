@@ -21,6 +21,7 @@ add("wkey", open(f"{lay}/wkey", "rb").read())
 add("weather", b"".join(open(f"{lay}/w_{k}", "rb").read() for k in meta["weather"]))
 for v in "RFE": add("basis" + v, open(f"{basis}/basis{v}.bin", "rb").read())
 add("const", C.astype("<i2"), False)
+if os.path.exists(f"{coast}/names.bin"): add("names", open(f"{coast}/names.bin", "rb").read(), False); meta["names"] = json.load(open(f"{coast}/names.json"))
 add("coast", open(f"{coast}/coast.bin", "rb").read(), False)
 sec, pos = {}, 0
 for k, d, p in S: sec[k] = [pos, len(d), int(p)]; pos += len(d)

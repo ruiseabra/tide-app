@@ -2,7 +2,7 @@
 'use strict';
 const $ = id => document.getElementById(id), on = (e, t, f) => e.addEventListener(t, f);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) { } } };
-const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []) };
+const S = { info: null, place: null, L: null, D: null, day: null, tab: store.get('tab', 'day'), seg: 'near', at: undefined, hpa: null, pick: 20, set: { person: 176, below: 5, ...store.get('settings', {}) }, favs: store.get('favs', []), recent: store.get('recent', []), names: store.get('names', {}) };
 const K = 100 / (1025 * 9.81), TABS = {
   day: ['Field day', '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'], mid: ['Mid-shore', '<path d="M2 20c4-1 5-12 9-13 3-.8 4 2 11 2M10 15h12M13 19h9"/>'],
   tides: ['Tides', '<path d="M2 12c3-9 6-9 9 0s6 9 11 0"/>'], logger: ['Logger', '<path d="M12 3v18M7 8h10v8H7zM10 12h4"/>'], site: ['Site', '<path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.4"/>']
@@ -37,9 +37,9 @@ async function openPlace(q, day) {
   S.place = r.place; S.L = r.long; S.today = r.today; S.hpa = null; S.pick = 20;
   const c = colour(r.place.code), st = document.documentElement.style, light = 1.05 / (lum(c) + 0.05) >= 3;
   st.setProperty('--tint', c); st.setProperty('--onTint', light ? '#fff' : '#1a1a1a'); st.setProperty('--tintText', 'color-mix(in srgb,' + c + ' 62%, var(--ink))');
-  const keep = { site: q.site, label: q.label, lat: q.lat, lon: q.lon, tz: q.site ? q.tz : undefined, country: q.country, status: q.status, code: r.place.code };
+  const keep = { site: q.site, label: q.label, lat: q.lat, lon: q.lon, tz: q.site ? q.tz : undefined, country: q.country, status: q.status, code: r.place.code, own: S.names[keyOf(q)]?.code };
   S.recent = [keep, ...S.recent.filter(x => !same(x, keep))].slice(0, 8); store.set('recent', S.recent);
-  hidePlaces(); $('app').hidden = false; drawHead(); await setDay(day ?? S.day ?? S.today);
+  S.name = null; hidePlaces(); $('app').hidden = false; await nameIt(); drawHead(); await setDay(day ?? S.day ?? S.today);
 }
 const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
 async function setDay(day, keepScroll) {
@@ -48,16 +48,38 @@ async function setDay(day, keepScroll) {
   const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) S.at = undefined;
   store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
 }
+// ---------------------------------------------------------------- names of new sites
+const keyOf = p => p.lat.toFixed(4) + ',' + p.lon.toFixed(4), official = p => p.site && inst(p), codeOf = p => official(p) ? p.site : S.name ? S.name.code : '';
+const takenBy = (code, p) => { const s = S.info.sites.find(x => inst(x) && x.site === code); if (s) return s.label; const k = Object.keys(S.names).find(k => S.names[k].code === code && k !== keyOf(p)); return k ? (S.names[k].label || k) + ' (one of yours)' : null; };
+async function nameIt() {
+  const p = S.place; if (official(p)) return; const own = S.names[keyOf(p)];
+  try { S.ideas = await ask('names', { lat: p.lat, lon: p.lon, label: (own && own.label) || p.label, taken: Object.keys(S.names).filter(k => k !== keyOf(p)).map(k => S.names[k].code) }); } catch (e) { S.ideas = { country: '', list: [] }; }
+  if (own) { S.name = { ...own, kept: true }; if (own.label) p.label = own.label; } else if (S.ideas.list.length) S.name = { code: S.ideas.list[0].code, label: p.label || S.ideas.list[0].name };
+}
+const title = p => p.label || (S.name && S.name.label) || coord(p.lat, p.lon);
+function editName(then) {
+  const p = S.place, d = $('dialog'), cur = S.name || { code: S.ideas.country, label: '' };
+  d.innerHTML = `<form method="dialog"><h2>Name this site</h2><p>CCTBON names: two letters for the country or territory and three for the place. It has to be the only one in the network.</p><div class="code"><input id="n1" maxlength="2" value="${esc(cur.code.slice(0, 2))}" aria-label="Country, two letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input id="n2" maxlength="3" value="${esc(cur.code.slice(2))}" aria-label="Place, three letters" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div><p id="n3" role="status"></p>` +
+    (S.ideas.list.length ? `<div class="chips">${S.ideas.list.map((o, i) => `<button type="button" class="btn" data-idea="${i}"><b>${esc(o.code)}</b><span>${esc(o.name)}${o.own ? '' : ', ' + km(o.km)}</span></button>`).join('')}</div>` : `<p>${S.info.names ? 'No place names nearby.' : 'For suggestions, load the newer data file (Site, Settings).'}</p>`) +
+    `<label class="full">Name<input id="n4" value="${esc(p.label || cur.label || '')}" autocomplete="off"></label><div class="row"><button type="button" class="btn" id="n5">Cancel</button><button class="btn main" id="n6">Keep this name</button></div></form>`;
+  const code = () => ($('n1').value + $('n2').value).toLowerCase(), check = () => { const c = code(), by = takenBy(c, p), ok = /^[a-z]{2}[a-z0-9]{3}$/.test(c) && !by; $('n3').textContent = by ? `${c} is taken: ${by}` : ok ? `${c} is free` : 'Two letters, then three letters or numbers'; $('n3').className = ok ? 'ok' : 'bad'; $('n6').disabled = !ok; };
+  for (const i of ['n1', 'n2']) on($(i), 'input', check); check(); $('n5').onclick = () => d.close();
+  on(d.querySelector('form'), 'click', e => { const b = e.target.closest('[data-idea]'); if (!b) return; const o = S.ideas.list[+b.dataset.idea]; $('n1').value = o.code.slice(0, 2); $('n2').value = o.code.slice(2); $('n4').value = o.name; check(); });
+  d.querySelector('form').onsubmit = () => { keepName({ code: code(), label: $('n4').value.trim() }); if (then) then(); }; d.showModal(); document.activeElement.blur();
+}
+function keepName(v) {
+  const p = S.place; S.names[keyOf(p)] = v; store.set('names', S.names); S.name = { ...v, kept: true }; p.label = v.label || undefined;
+  for (const l of [S.recent, S.favs]) for (const x of l) if (same(x, p)) { x.label = p.label; x.own = v.code; } store.set('recent', S.recent); store.set('favs', S.favs); store.set('last', { q: S.recent[0], day: S.day }); drawHead(); draw(true);
+}
+
 function drawHead() {
   const p = S.place, fav = S.favs.some(f => same(f, p));
-  $('head').innerHTML = `<button class="ic" id="toPlaces" aria-label="Map and places"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button><button class="who" id="who"><h1>${esc(p.label || coord(p.lat, p.lon))}</h1><p>${esc([p.site, p.label ? coord(p.lat, p.lon) : 'Tide type ' + p.code].filter(Boolean).join(', '))}</p></button><button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
+  $('head').innerHTML = `<button class="ic" id="toPlaces" aria-label="Map and places"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button><button class="who" id="who"><h1>${esc(title(p))}</h1><p>${esc([codeOf(p) && codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'), coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button>`;
   $('toPlaces').onclick = $('who').onclick = showPlaces;
+  if ($('rename')) $('rename').onclick = () => editName();
   $('fav').onclick = () => {
-    if (fav) S.favs = S.favs.filter(f => !same(f, p)); else {
-      let label = p.label; if (!label) { label = prompt('Name this place', ''); if (label === null) return; label = label.trim() || undefined; }
-      S.favs.push({ ...S.recent[0], label }); if (label) { S.place.label = label; S.recent[0].label = label; store.set('recent', S.recent); }
-    }
-    store.set('favs', S.favs); store.set('last', { q: S.recent[0], day: S.day }); drawHead();
+    if (fav) S.favs = S.favs.filter(f => !same(f, p)); else if (!official(p) && !S.name?.kept) return editName(() => $('fav').onclick()); else S.favs.push({ ...S.recent[0] });
+    store.set('favs', S.favs); drawHead();
   };
   $('tabs').innerHTML = Object.entries(TABS).map(([k, [n, s]]) => `<button data-tab="${k}" class="${k === S.tab ? 'on' : ''}" ${k === S.tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${s}</svg>${n}</button>`).join('');
 }
@@ -80,19 +102,19 @@ const VIEWS = {
       (D.best && D.best.day !== S.day ? fact('Best nearby', `${wd(D.best.day)} ${dm(D.best.day)}, ${hm(D.best.local)}`, `${num(D.best.h)} m, within two weeks`) : '') + '</dl>') +
       card('The day at a glance', 'Yellow: middle of the mid-shore dry, in daytime. Grey band: mid-shore. Dark: night', Charts.day(D, L, shift())) +
       card('Working hours', '', `<p class="big">${W ? `${hm(W[0])}<small> to </small>${hm(W[1])}` : '<small>Under water all day</small>'}</p><p class="lead2">Middle of the mid-shore out of the water, in daytime</p><dl>${row('Lower edge', 0)}${row('Upper edge', 2)}${fact('Water back', `${num(D.rise)} m up in 2 h`, 'After the low tide')}${D.sun ? fact('Sun up', D.sun[1] - D.sun[0] >= 86000 ? 'All day' : `${hm(D.sun[0])} to ${hm(D.sun[1])}`, D.sun[1] - D.sun[0] < 86000 ? span((D.sun[1] - D.sun[0]) / 3600) : '') : fact('Sun up', 'Not this day')}</dl>`) +
-      card('If the day has to change', 'Lowest daytime low of each day. Dry: middle of the mid-shore, in daytime. Tap a day to open it', '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local), d.h === undefined ? '' : num(d.h), d.work ? `${hm(d.work[0])}\u2013${hm(d.work[1])}` : '\u2013', hcell(d.work)] }))) + '</div>');
+      card('If the day has to change', 'Lowest daytime low of each day. Dry: middle of the mid-shore, in daytime' + (S.paper ? '' : '. Tap a day to open it'), '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local), d.h === undefined ? '' : num(d.h), d.work ? `${hm(d.work[0])}\u2013${hm(d.work[1])}` : '\u2013', hcell(d.work)] }))) + '</div>');
   },
   mid() {
     const { D, L, place: p } = S, l = D.low; if (S.at === undefined) S.at = l ? l.local : S.day * 86400 + 43200;
     const u = usualHpa(), len = L.upper - L.lower;
-    return card('', '', '<div id="live"></div>') +
+    return (S.paper ? paperShore() : card('', '', '<div id="live"></div>')) +
       (l ? card('How far up is the mid-shore, by time?', 'Metres above the water; minus: under water', table(['Time', 'Lower', 'Middle', 'Upper'], D.table.map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local) + (r.low ? ' low' : ''), num(L.lower - r.water), num(L.mid - r.water), num(L.upper - r.water)] })))) +
         (u ? card('How far up is its middle, by air pressure?', `Metres above the water; columns: hPa at sea level (usual here: ${Math.round(u)})`, table(['Time', ...steps(p).map(String)], D.table.filter(r => Math.abs(r.local - l.local) <= 7500).map(r => ({ c: r.low ? 'f' : '', v: [hm(r.local), ...steps(p).map(h => num(L.mid - r.water + (h - u) * K - shift()))] })))) : '') +
         card('When is each height out of the water?', "Height above the water at this day's low; grey: mid-shore. \u22121, +1: the day before or after", table(['Height', 'Out at', 'Back at', 'h:min'], [...D.heights].reverse().map(h => { const w = h.dry, at = t => { const k = Math.floor(t / 86400) - S.day; return hm(t) + (k ? ` (${num(k, 0).replace(/^(\d)/, '+$1')})` : ''); }; return { c: h.mid ? 'g' : '', v: !w ? [h.above.toFixed(1) + ' m', '\u2013', '\u2013', '\u2013'] : w[1] - w[0] > 88200 ? [h.above.toFixed(1) + ' m', 'dry all day', '', ''] : [h.above.toFixed(1) + ' m', at(w[0]), at(w[1]), hcell(w)] }; }))) : '') +
       card('Shore levels', 'Metres from mean sea level. Bars: how often the water is at each level; grey: mid-shore', Charts.levels(L, D, shift()) + `<dl>${fact('Mid-shore length', num(len) + ' m')}${fact('Tidal range', num(D.range) + ' m, ' + dm(S.day), num(L.highest - L.lowest) + ' m, full range')}</dl>`);
   },
   tides() {
-    const { D, L } = S, seg = `<div class="seg"><button data-seg="near" class="${S.seg === 'near' ? 'on' : ''}">Around the day</button><button data-seg="long" class="${S.seg === 'long' ? 'on' : ''}">Long term</button></div>`, m = dt(S.day * 86400).getUTCMonth(), l = D.low;
+    const { D, L } = S, seg = S.paper ? '' : `<div class="seg"><button data-seg="near" class="${S.seg === 'near' ? 'on' : ''}">Around the day</button><button data-seg="long" class="${S.seg === 'long' ? 'on' : ''}">Long term</button></div>`, m = dt(S.day * 86400).getUTCMonth(), l = D.low;
     if (S.seg === 'near') return seg + card('High and low tides', "To middle: metres above (+) or below (\u2212) the mid-shore's middle", table(['Day', 'Time', 'Tide', 'm', 'To middle'], D.tides.map(e => ({ c: e.day === S.day ? 'f' : '', v: [`${wd(e.day)} ${dm(e.day)}`, hm(e.local), e.kind === 'low' ? 'Low' : 'High', num(e.h), num(e.h - L.mid).replace(/^(\d)/, '+$1')] })))) +
       card('Water level (m)', 'Circles: daytime low tides; grey band: mid-shore', Charts.around(D, L)) + card('Daytime lows two weeks either side (m)', 'Dashed: a tenth of all daytime lows are lower', Charts.month(D, L));
     return seg + (L.lowHist ? card('How low daytime lows get (m)', l ? `Line: this day's low, lower than ${pct(l.lowerThan)} of them` : '', Charts.hist(L.lowHist, l && l.h, 'Heights of daytime lows')) + card('Hour of daytime lows (m)', 'Hours from solar noon.' + (usualHour() !== null ? ' Thick line: usual hour of the lowest lows near midday' : ''), Charts.cloud(L, D, 'hour', usualHour())) + card('Daytime lows through the year (m)', 'Lines: the lowest and highest of each time of the year', Charts.cloud(L, D, 'doy')) : '') +
@@ -101,7 +123,7 @@ const VIEWS = {
   logger() {
     const { L } = S, mid = L.mid, m = dt(S.day * 86400).getUTCMonth(), st = (L.highest - L.lowest) / 12, step = st >= 0.5 ? 1 : st >= 0.2 ? 0.5 : st >= 0.1 ? 0.2 : 0.1, rows = [];
     for (let k = Math.floor((L.highest - mid) / step); mid + k * step >= L.lowest; k--) { const v = mid + k * step, x = (v - L.lowest) / (L.highest - L.lowest) * 40, o = L.logger[Math.round(x)]; rows.push({ c: v >= L.lower - 1e-9 && v <= L.upper + 1e-9 ? 'g' : '', v: [k ? num(100 * k * step, 0).replace(/^(\d)/, '+$1') + ' cm' : 'Middle', Math.round(100 * o.wet) + '%', short(o.dry), short(o.under)] }); }
-    return card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>') + card('By height', 'From the middle of the mid-shore. Longest: in a row in a usual year, without waves', table(['Height', 'Under water', 'Longest dry', 'Longest wet'], rows)) +
+    return (S.paper ? '' : card('What if the logger can\u2019t go at the middle?', 'Drag to a height. Bars: share of the time under water; grey: mid-shore', '<div id="logLive"></div>')) + card('By height', 'From the middle of the mid-shore. Longest: in a row in a usual year, without waves', table(['Height', 'Under water', 'Longest dry', 'Longest wet'], rows)) +
       card('Hours in the sun, by month', 'Mean hours a day out of the water with the sun up. Dashed: this month', Charts.sunHours(L, m)) + `<p class="foot">From the tides of ${L.years.join('\u2013')}.</p>`;
   },
   site() {
@@ -110,21 +132,47 @@ const VIEWS = {
     const letters = [...main.slice(1)].map(l => legend('range', l) ? t('range', l, v.range.toFixed(1) + ' m') : t('waves', l, v.rtr !== null ? v.rtr.toFixed(1) + ' times' : '')).join('');
     const others = info.sites.filter(s => inst(s) && !same(s, p)), typed = others.filter(s => s.code), near = others.map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 4), sameType = typed.filter(s => s.code === c).length;
     return card(`Tide type ${c}`, '', t('group', c[0], u !== null ? 'about ' + h2(u) + ' solar time' : '') + letters + [...suf].map(l => t('suffix', l)).join('') + `<p class="lead2" style="margin-top:12px">${v.weather_ratio !== null ? `Air pressure alone can move the water about ${(v.weather_ratio * v.range / 2).toFixed(1)} m up or down.` : ''} ${p.doubtful ? 'The tide model is known to be unreliable here: check with a tide table.' : ''}</p>`) +
-      card('About the site', '', '<dl>' + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, 'Clock: ' + p.tz]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + `<div class="row"><a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`) +
+      card('About the site', '', '<dl>' + (codeOf(p) ? fact('Site name', codeOf(p), official(p) ? '' : S.name.kept ? 'Your choice, not in CCTBON yet' : 'Suggested, not in CCTBON yet') : '') + fact('Position', coord(p.lat, p.lon), [`Tides from the FES point ${km(p.km)} away`, 'Clock: ' + p.tz]) + (w ? fact('Air', `${Math.round(w.air[m])} \u00b0C in ${MONTHS[m]}`, 'Mean of day and night') + fact('Wind', `Usually ${Math.round(3.6 * w.wind)} km/h`, `Over ${Math.round(3.6 * w.windy)} km/h a tenth of the time`) + (w.waves !== null ? fact('Waves', `${w.waves.toFixed(1)} m, yearly mean`, [`Calmest month: ${w.calm.toFixed(1)} m`, `Roughest month: ${w.rough.toFixed(1)} m`, 'Open sea nearby: less in shelter']) : '') : '') + '</dl>' + (S.paper ? '' : `<div class="row">${official(p) ? '' : '<button class="btn" id="rename2">Change name</button>'}<a class="btn" href="https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.label || 'Shore')}&t=k" target="_blank" rel="noopener">Open in Apple Maps</a></div>`)) +
       (w ? card('Air temperature through the year', 'Mean by month (\u00b0C)', Charts.months(w.air, m, '')) : '') +
       card('Nearest CCTBON sites', '', near.map(s => placeRow(s, km(s.km))).join('')) +
       card('What CCTBON already covers', `Mean daily range (m) by latitude, installed sites; yellow: this one. ${sameType} of ${typed.length} have this tide type`, Charts.coverage(info.sites, p)) +
-      card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div>`) +
-      `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. Private use: don\u2019t pass the data file on. Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Not for navigation.</p>`;
+      (S.paper ? '' : card('Settings', '', `<div class="set"><label for="person">Your height</label><select id="person">${['none', ...Array.from({ length: 71 }, (_, i) => 140 + i)].map(h => `<option value="${h}" ${String(S.set.person ?? 'none') === String(h) ? 'selected' : ''}>${h === 'none' ? 'No person' : h + ' cm'}</option>`).join('')}</select></div><div class="set"><label for="below">Daytime: sun down to</label><select id="below">${[[-10, '10\u00b0 above the horizon'], [-5, '5\u00b0 above the horizon'], [0, 'the horizon'], [5, '5\u00b0 below the horizon'], [10, '10\u00b0 below the horizon']].map(([k, n]) => `<option value="${k}" ${S.set.below === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="set"><span>Data file<br><small class="lead2">${info.mb} MB, made ${info.built}</small></span><label class="btn">Replace<input type="file" id="newData" hidden></label></div>`)) +
+      `<p class="foot">Tides: generated using FES2022b products, produced by LEGOS, NOVELTIS and CLS Ocean and Climate Division, funded by CNES, distributed by AVISO. ${S.paper ? '' : 'Private use: don\u2019t pass the data file on.'} Tide types and weather: tidescape, ${info.years.join('\u2013')} (ERA5 and WAVERYS, Copernicus). Coastline: GSHHG. Place names: GeoNames (CC BY 4.0). Not for navigation.</p>`;
   }
 };
 const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
 const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
 const noLow = () => card('No daytime low tide', '', `<p class="lead2">No low tide comes in daylight at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
+// ---------------------------------------------------------------- the long plot, as a PDF for the records
+function paperShore() {
+  const { D, L } = S, l = D.low, w = (l ? l.h : 0) - (l ? shift() : 0), a = L.lower - w, b = L.upper - w;
+  return card('', '', (l ? `<p class="big">${b <= 0 ? '<small>Under water</small>' : `${num(Math.max(a, 0))}<small> to </small>${num(b)}<small> m</small>`}</p><p class="lead2">Above the water at the ${hm(l.local)} low tide</p>` : `<p class="big">${num(L.lower)}<small> to </small>${num(L.upper)}<small> m</small></p><p class="lead2">From mean sea level</p>`) + Charts.shore(L, w, l && S.set.person, l ? hm(l.local) + ' low tide' : 'mean sea level') + `<p class="lead2">Metres from the water${l ? ' at the low tide' : ''}, to scale${l && S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}</p>`);
+}
+async function makePdf() {
+  const p = S.place, box = $('paper'), code = codeOf(p) || 'site', name = `${code}_${iso(S.day)}.pdf`, head = t => `<h2 class="sec">${esc(t)}</h2>`, seg = S.seg, c = S.D.around, lo = Math.min(...c.map(v => v[1])), hi = Math.max(...c.map(v => v[1])), X = v => (v[0] - c[0][0]) / (c[c.length - 1][0] - c[0][0]) * 390, Y = v => 50 - (v - lo) / (hi - lo) * 42;
+  S.paper = true; let h;
+  try {
+    h = `<div class="top"><h1>${esc(title(p))}</h1><p>${esc([code, coord(p.lat, p.lon)].join(', '))}</p><p>Compared with the tides of ${S.L.years.join('\u2013')}</p></div><svg class="wave" viewBox="0 0 390 56"><path class="w1" d="${path(c.map(v => [X(v), Y(v[1])]))}L390 56L0 56Z"/><path class="w2" d="${path(c.map(v => [X(v), Y(v[1])]))}"/>${S.D.low ? dot(X([S.D.low.local]), Y(S.D.low.h)) : ''}</svg><div class="pic"></div>` +
+      head(`Field day: ${longDay(S.day)}`) + (S.hpa !== null ? `<p class="hpa">Heights and hours for ${S.hpa} hPa (usual here: ${Math.round(usualHpa())})</p>` : '') + VIEWS.day() + head('Mid-shore') + VIEWS.mid(); S.seg = 'near'; h += head('Around the field day') + VIEWS.tides() + head('Where to put the logger') + VIEWS.logger(); S.seg = 'long'; h += head('Long term') + VIEWS.tides() + head('Tide type and site') + VIEWS.site();
+  } finally { S.paper = false; S.seg = seg; }
+  box.innerHTML = h; for (const e of box.querySelectorAll('button')) { const d = document.createElement('div'); d.className = e.className; d.innerHTML = e.innerHTML; e.replaceWith(d); }
+  try {
+    const near = S.info.sites.filter(s => inst(s) && !same(s, p)).map(s => ({ ...s, km: kmB(p, s) })).sort((a, b) => a.km - b.km).slice(0, 3).map(s => ({ ...s, label: `${s.label}, ${km(s.km)}` }));
+    box.querySelector('.pic').append(await TideMap.still(map, box, 390, 290, near, p));
+    const f = new Pdf(); f.page(box); return new File([await f.blob(`${title(p)}, ${longDay(S.day)}`)], name, { type: 'application/pdf' });
+  } finally { box.innerHTML = ''; }
+}
+async function exportPdf() {
+  let f; try { f = await busy(makePdf()); } catch (e) { return toast('The PDF failed: ' + e.message); }
+  const d = $('dialog'), url = URL.createObjectURL(f), can = navigator.canShare && navigator.canShare({ files: [f] });
+  d.innerHTML = `<h2>${esc(f.name)}</h2><p>${Math.max(1, Math.round(f.size / 1024))} kB. ${can ? 'Choose Save to Files to keep it, or send it to someone.' : ''}</p>${!official(S.place) && !(S.name && S.name.kept) ? '<p>The site name is only suggested. You can change it with the pencil at the top, then make the PDF again.</p>' : ''}<div class="row"><button class="btn" id="d1">Close</button>${can ? '<button class="btn main" id="d2">Save or share</button>' : `<a class="btn main" id="d3" download="${esc(f.name)}" href="${url}">Download</a>`}</div>`;
+  $('d1').onclick = () => d.close(); d.onclose = () => { URL.revokeObjectURL(url); d.onclose = null; }; if (can) $('d2').onclick = async () => { try { await navigator.share({ files: [f] }); d.close(); } catch (e) { if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message); } }; d.showModal();
+}
+
 function draw(keep) {
   const m = $('main'), y = m.scrollTop;
-  m.innerHTML = (S.tab === 'site' ? '' : `<div class="day"><span>${longDay(S.day)}</span><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>`) +
+  m.innerHTML = (S.tab === 'site' ? '' : `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div>`) +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Undo</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
   if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
@@ -156,7 +204,7 @@ function logLive() {
 function drag(el, f) { let id = null, q = null; const go = e => { q = e; if (!drag.r) drag.r = requestAnimationFrame(() => { drag.r = 0; f(q); }); }; on(el, 'pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); go(e); }); on(el, 'pointermove', e => { if (e.pointerId === id) go(e); }); for (const t of ['pointerup', 'pointercancel']) on(el, t, () => id = null); }
 
 // ---------------------------------------------------------------- choosing a place
-let map; const placeRow = (s, right = '') => `<button class="pl" data-place='${esc(JSON.stringify({ site: s.site, label: s.label, lat: s.lat, lon: s.lon, tz: s.tz, country: s.country, status: s.status })).replace(/'/g, '&#39;')}'><i class="c" style="background:${colour(s.code)}"></i><span>${esc(s.label || coord(s.lat, s.lon))}<small>${esc([s.site, s.country, s.status === 'planned' ? 'planned' : '', s.code].filter(Boolean).join(', '))}</small></span><em>${esc(right)}</em></button>`;
+let map; const placeRow = (s, right = '') => `<button class="pl" data-place='${esc(JSON.stringify({ site: s.site, label: s.label, lat: s.lat, lon: s.lon, tz: s.tz, country: s.country, status: s.status })).replace(/'/g, '&#39;')}'><i class="c" style="background:${colour(s.code)}"></i><span>${esc(s.label || coord(s.lat, s.lon))}<small>${esc([s.own || s.site, s.country, s.status === 'planned' ? 'planned' : '', s.code].filter(Boolean).join(', '))}</small></span><em>${esc(right)}</em></button>`;
 function showPlaces() { $('places').hidden = false; $('closePlaces').hidden = !S.place; map.resize(); if (S.place) { map.pick = S.place; map.go(S.place.lat, S.place.lon, Math.max(map.z, 7)); } sheetHome(); }
 function hidePlaces() { $('places').hidden = true; $('q').value = ''; $('q').blur(); }
 function sheetHome() {
@@ -204,7 +252,7 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g) { S.seg = g.dataset.seg; draw(); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g) { S.seg = g.dataset.seg; draw(); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);

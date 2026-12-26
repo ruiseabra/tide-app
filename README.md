@@ -6,6 +6,6 @@ what a logger goes through at each height, for any coast. It runs offline once a
 **No data here.** The app needs a private data file (`tides.ctd`), made with `tools/` from FES2022b constants
 (AVISO; not to be redistributed) and unpublished tide types. Never commit it.
 
-- `app/`: the source. `calc.js` tides and all numbers, `data.js` the data file, `worker.js` runs both; `map.js`, `charts.js`, `ui.js` the page.
+- `app/`: the source. `calc.js` tides and all numbers, `data.js` the data file, `worker.js` runs both; `names.js` suggests names for new sites; `map.js`, `charts.js`, `ui.js` the page; `pdf.js` writes the long plot as a PDF.
 - `docs/`: what is published, made by `tools/build.sh docs`. Run it after every change: it also sets the version that tells phones to update.
-- `tools/`: `basis.py` (time part of the tides, from pyfes), `coast.py` (GSHHG coastline), `layers.R` (from the package tidescape), `pack.py` (all into `tides.ctd`), `check_fes.js` (the app's tides against FES).
+- `tools/`: `basis.py` (time part of the tides, from pyfes), `coast.py` (GSHHG coastline), `names.py` (place names near the coast, from GeoNames), `layers.R` (from the package tidescape), `pack.py` (all into `tides.ctd`), `check_fes.js` (the app's tides against FES).

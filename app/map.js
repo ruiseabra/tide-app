@@ -50,7 +50,7 @@ class TideMap {
   }
   paint() {
     if (!this.w || !this.coast) return;
-    const g = this.g, css = getComputedStyle(document.documentElement), c = v => css.getPropertyValue(v).trim(), s = this.scale;
+    const g = this.g, css = getComputedStyle(this.look || document.documentElement), c = v => css.getPropertyValue(v).trim(), s = this.scale;
     g.setTransform(this.d, 0, 0, this.d, 0, 0); g.fillStyle = c('--sea'); g.fillRect(0, 0, this.w, this.h); g.fillStyle = c('--land');
     const want = this.z < 4.3 ? 0 : this.z < 7.3 ? 1 : 2, loaded = l => this.inView(l).every(([k]) => { const t = this.tiles.get(l + '/' + k); return t && t.path; });
     if (want && !loaded(want)) this.layer(want === 2 && loaded(1) ? 1 : 0);   // (a coarser coast until the finer one is read)
@@ -69,7 +69,7 @@ class TideMap {
       const [x, y] = this.screen(q.lon, q.lat); if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
       const inst = q.status === 'installed'; if (!inst && this.z < 3.4) continue;
       g.beginPath(); g.arc(x, y, inst ? r : r * 0.8, 0, 7); g.fillStyle = inst ? c('--ink') : c('--card'); g.fill(); g.lineWidth = 1.5; g.strokeStyle = inst ? c('--card') : c('--ink'); g.stroke();
-      if (this.z > 5.6) { const w = g.measureText(q.label).width, box = [x + r + 4, y - 8, x + r + 4 + w, y + 8]; if (used.every(u => box[2] < u[0] || box[0] > u[2] || box[3] < u[1] || box[1] > u[3])) { used.push(box); g.lineWidth = 3.5; g.strokeStyle = c('--card'); g.strokeText(q.label, box[0], y); g.fillStyle = c('--ink'); g.fillText(q.label, box[0], y); } }
+      if (this.z > 5.6 || this.named) { const w = g.measureText(q.label).width, left = this.named && x + r + 8 + w > this.w ? x - r - 4 - w : x + r + 4, box = [left, y - 8, left + w, y + 8]; if (used.every(u => box[2] < u[0] || box[0] > u[2] || box[3] < u[1] || box[1] > u[3])) { used.push(box); g.lineWidth = 3.5; g.strokeStyle = c('--card'); g.strokeText(q.label, box[0], y); g.fillStyle = c('--ink'); g.fillText(q.label, box[0], y); } }
     }
     if (this.me) { const [x, y] = this.screen(this.me.lon, this.me.lat); g.beginPath(); g.arc(x, y, 7, 0, 7); g.fillStyle = '#0a7cff'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
     if (this.pick) { const [x, y] = this.screen(this.pick.lon, this.pick.lat); g.beginPath(); g.arc(x, y, 10, 0, 7); g.fillStyle = '#f0e68c'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#111'; g.stroke(); }
@@ -95,6 +95,15 @@ class TideMap {
     };
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', e => { e.preventDefault(); this.zoomAt(...at(e), this.z - e.deltaY / 300); }, { passive: false });
+  }
+  // a still picture of these places, w x h: resolves once its coast is drawn
+  static async still(from, look, w, h, sites, pick) {
+    const c = document.createElement('canvas'), m = new TideMap(c, from.ask, () => { }); for (const k of ['coast', 'colours', 'ids', 'px', 'py', 'group']) m[k] = from[k];
+    Object.assign(m, { look, w, h, d: 3, sites, pick, named: true }); c.width = 3 * w; c.height = 3 * h; c.style.cssText = `width:${w}px;height:${h}px;display:block`;
+    const X = [], Y = []; for (const s of [pick, ...sites]) { let x = (s.lon - pick.lon) / 360; x -= Math.round(x); X.push(x); Y.push(merc(s.lat)); }
+    const lo = a => Math.min(...a), hi = a => Math.max(...a); m.x = pick.lon / 360 + 0.5 + (lo(X) + hi(X)) / 2; m.y = (lo(Y) + hi(Y)) / 2; m.z = Math.max(0, Math.min(9.5, Math.log2(Math.min((w - 150) / (hi(X) - lo(X) + 1e-9), (h - 70) / (hi(Y) - lo(Y) + 1e-9)) / 256)));
+    const level = m.z < 4.3 ? 0 : m.z < 7.3 ? 1 : 2; for (let i = 0; i < 60; i++) { m.paint(); if (m.inView(level).every(([k]) => { const t = m.tiles.get(level + '/' + k); return t && t.path; })) break; await new Promise(r => setTimeout(r, 50)); }
+    m.paint(); m.paint = () => { }; return c;
   }
   tap(p) {
     let best = null, d = 24;

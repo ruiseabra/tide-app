@@ -58,6 +58,16 @@ class Data {
   sites() {
     return this.head.sites.map(s => { const p = this.near(s.lat, s.lon, 10, 1)[0]; return { ...s, code: p ? this.head.levels[this.code[p[1]]] : null, range: p ? this.value('range', p[1]) : null }; });
   }
+  // names of places within some km of a point (GeoNames), nearest first
+  async places(lat, lon, km = 15) {
+    const N = this.head.names, out = []; if (!N) return out; const d = km / 111, e = Math.min(180, d / Math.max(0.05, Math.cos(lat * Math.PI / 180)));
+    for (let y = Math.floor(lat - d + 90); y <= Math.floor(lat + d + 90); y++) for (let x = Math.floor(lon - e + 180); x <= Math.floor(lon + e + 180); x++) {
+      const X = (x + 360) % 360, t = N.tiles[X + ',' + y]; if (!t) continue; const o = this.head.start + this.head.sections.names[0] + t[0], b = await inflate(this.blob.slice(o, o + t[1]));
+      const m = new DataView(b).getUint32(0, true), la = new Uint16Array(b.slice(4, 4 + 2 * m)), lo = new Uint16Array(b.slice(4 + 2 * m, 4 + 4 * m)), kc = new Uint8Array(b, 4 + 4 * m, 2 * m), name = new TextDecoder().decode(new Uint8Array(b, 4 + 6 * m)).split('\n');
+      for (let i = 0; i < m; i++) { const k = kmBetween(lat, lon, y - 90 + la[i] / 65535, X - 180 + lo[i] / 65535); if (k <= km) out.push({ name: name[i], km: k, kind: kc[i], country: N.countries[kc[m + i]] }); }
+    }
+    return out.sort((a, b) => a.km - b.km);
+  }
   // a tile of the coastline: rings as map coordinates (0-1, from the top left of the world), from the tile's corner
   async tile(level, key) {
     const { size, tiles } = this.head.coast[level], e = tiles[key]; if (!e) return null;

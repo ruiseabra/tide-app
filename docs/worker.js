@@ -1,6 +1,6 @@
 // Keeps the data file (in the app's private storage) and does the calculations, away from the page.
 'use strict';
-importScripts('calc.js', 'data.js');
+importScripts('calc.js', 'data.js', 'names.js');
 const FILE = 'tides.ctd';
 let data = null, now = null;   // now: the place in use, with its long-term numbers
 const root = () => navigator.storage.getDirectory();
@@ -36,6 +36,10 @@ const jobs = {
     const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
     const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };
   },
+  async names({ lat, lon, label, taken }) {
+    let p = await data.places(lat, lon); if (!p.length) p = await data.places(lat, lon, 60);
+    return suggestNames(p, data.head.sites.filter(s => s.status === 'installed').map(s => s.site).concat(taken), label);
+  },
   tile({ level, key }) { return data.tile(level, key); },
   // coastal pixels with the letter of their main tide type, for the map
   pixels() {
@@ -43,7 +47,7 @@ const jobs = {
     return { ids: data.ids.slice(), group };
   }
 };
-function info() { const h = data.head; return { built: h.built, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
+function info() { const h = data.head; return { built: h.built, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 
 onmessage = async ({ data: m }) => {
   try { const r = await jobs[m.job](m.arg || {}, x => postMessage({ id: m.id, progress: x })); postMessage({ id: m.id, result: r }); }
