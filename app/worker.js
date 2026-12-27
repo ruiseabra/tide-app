@@ -10,7 +10,7 @@ const jobs = {
   async open() {
     let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
     if (!f.size) return null;
-    data = await Data.open(f); now = null; data.listed = data.head.built;
+    data = await Data.open(f); now = null; await newTypes(); data.listed = data.head.built;
     try { useSites(JSON.parse(await (await (await (await root()).getFileHandle(LIST)).getFile()).text())); } catch (e) { /* no newer list */ }
     return info();
   },
@@ -83,15 +83,20 @@ const jobs = {
 };
 // the texts of the guide and the continent of each point (guide.bin, made by tools/guide.py), locked with a key made from the data file; null when it was made for another one
 const LANDS = ['Africa', 'Antarctica', 'Asia', 'Europe', 'North America', 'Oceania', 'South America'];
+let locked = null;
 async function guide() {
+  if (locked && locked.of === data) return locked;
   try {
     const r = await fetch('guide.bin'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), head = await data.blob.slice(8, data.head.start).arrayBuffer();
     const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', head), 'AES-GCM', false, ['decrypt']), o = await inflate(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))])), n = new DataView(o).getUint32(0, true);
-    return { text: JSON.parse(new TextDecoder().decode(new Uint8Array(o, 4, n))), land: new Uint8Array(o, 4 + n) };
+    const N = data.ids.length; return locked = { of: data, text: JSON.parse(new TextDecoder().decode(new Uint8Array(o, 4, n))), land: new Uint8Array(o, 4 + n, N), code: new Uint8Array(o, 4 + n + N) };
   } catch (e) { return null; }
 }
 function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
 function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
+
+// tide types newer than those of the data file, when the guide brings them
+async function newTypes() { const g = await guide(), t = g && g.text.types; if (!t) return; Object.assign(data.head, { levels: t.levels, legend: t.legend, limits: t.limits }); data.code = Int16Array.from(g.code); }
 
 onmessage = async ({ data: m }) => {
   try { const r = await jobs[m.job](m.arg || {}, x => postMessage({ id: m.id, progress: x })); postMessage({ id: m.id, result: r }); }
