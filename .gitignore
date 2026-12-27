@@ -2,3 +2,6 @@
 *.bin
 *.csv
 node_modules
+
+# the locked guide is meant to be published
+!guide.bin

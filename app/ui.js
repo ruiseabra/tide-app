@@ -118,8 +118,8 @@ function keepName(v, p = S.place) {
 
 function drawHead() {
   const p = S.place, fav = S.favs.some(f => same(f, p));
-  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1>${codeOf(p) ? `<p class="cd">${esc(codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'))}</p>` : ''}<p>${esc(coord(p.lat, p.lon))}</p></button>${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button><button class="ic" id="gear" aria-pressed="${S.tab === 'settings'}" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.88-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.88 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>`;
-  $('gear').onclick = settings;
+  $('head').innerHTML = `<button class="who" id="who"><h1>${esc(title(p))}</h1>${codeOf(p) ? `<p class="cd">${esc(codeOf(p) + (official(p) || S.name.kept ? '' : ' (suggested)'))}</p>` : ''}<p>${esc(coord(p.lat, p.lon))}</p></button><div class="ics">${official(p) ? '' : '<button class="ic" id="rename" aria-label="Name this site"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button>'}<button class="ic ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg></button><button class="ic" id="info" aria-pressed="${S.tab === 'info'}" aria-label="Guide to the tide types"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.5M12 7.4v.2"/></svg></button><button class="ic" id="gear" aria-pressed="${S.tab === 'settings'}" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.88-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.88 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>`;
+  $('gear').onclick = () => over('settings'); $('info').onclick = () => over('info');
   $('who').onclick = () => goTab('find');
   if ($('rename')) $('rename').onclick = () => editName();
   $('fav').onclick = () => {
@@ -129,13 +129,15 @@ function drawHead() {
   $('tabs').innerHTML = Object.entries(TABS).map(([k, [n, s]]) => `<button data-tab="${k}" class="${k === S.tab ? 'on' : ''}" ${k === S.tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${s}</svg>${n}</button>`).join('');
 }
 function goTab(t) {
-  if (t === 'find') { if (!['find', 'settings'].includes(S.tab)) S.back = S.tab; S.tab = t; drawHead(); return showPlaces(); }
+  if (t === 'find') { if (!['find', ...OVER].includes(S.tab)) S.back = S.tab; S.tab = t; drawHead(); return showPlaces(); }
   S.tab = t; store.set('tab', t); hidePlaces(); drawHead(); draw();
 }
-// the settings, over the tab in use; the same button closes them, where the tab was left
-function settings() {
-  if (S.tab === 'settings') { goTab(S.back); $('main').scrollTop = S.backY; return; }
-  S.back = S.tab; S.backY = $('main').scrollTop; S.tab = 'settings'; drawHead(); draw();
+// the settings, or the guide to the tide types, over the tab in use; the same button closes them, where the tab was left
+const OVER = ['settings', 'info'];
+async function over(t) {
+  if (S.tab === t) { goTab(S.back); $('main').scrollTop = S.backY; return; }
+  if (!OVER.includes(S.tab)) { S.back = S.tab === 'find' ? S.back || 'day' : S.tab; S.backY = $('main').scrollTop; } S.tab = t; drawHead(); draw();
+  if (t === 'info' && !Guide.isReady) { try { await busy(Guide.ready(map)); } catch (e) { return toast(e.message); } if (S.tab === t) draw(); }
 }
 function drawStrip() {
   $('strip').innerHTML = S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('');
@@ -289,8 +291,9 @@ async function exportPdf() {
 
 function draw(keep) {
   if (S.tab === 'find') return; const m = $('main'), y = m.scrollTop;
-  const back = $('strip').hidden && S.tab !== 'settings'; $('strip').hidden = S.tab === 'settings'; if (back) drawStrip();
+  const back = $('strip').hidden && !OVER.includes(S.tab); $('strip').hidden = OVER.includes(S.tab); if (back) drawStrip();
   if (S.tab === 'settings') { m.innerHTML = '<div class="day"><span>Settings</span><button id="done">Done</button></div>' + VIEWS.settings(); m.scrollTop = keep ? y : 0; return; }
+  if (S.tab === 'info') { m.innerHTML = '<div class="day stay"><span>Tide types</span><button id="gTop">Contents</button><button id="done">Done</button></div>' + Guide.html(); Guide.live(); m.scrollTop = keep ? y : 0; return; }
   m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div><p class="tz">${esc(zone())}</p>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + VIEWS[S.tab]();
   m.scrollTop = keep ? y : 0;
@@ -390,7 +393,7 @@ async function loadData(file) {
   try { if (navigator.storage.persist) navigator.storage.persist().catch(() => { }); const i = await ask('load', { file }, x => { const p = $('pg'); if (p) p.value = x; }); await begin(i); } catch (e) { welcome(e.message); }
 }
 async function begin(info) {
-  S.info = info; $('welcome').hidden = true; map.setup(info, await ask('pixels'));
+  S.info = info; Guide.reset(); $('welcome').hidden = true; map.setup(info, await ask('pixels'));
   if (!info.sites.some(x => x.since)) ask('sites').then(({ info }) => { S.info = info; map.sites = info.sites; if (S.D && S.tab === 'site') draw(true); }).catch(() => { });   // (the data file's own list has no dates; offline, the next time)
   const last = store.get('last'), given = new URLSearchParams(location.search);   // ?lat=..&lon=..&day=2030-06-15, or ?site=ptcor
   const day = given.get('day') ? Date.parse(given.get('day')) / 864e5 : undefined, s = given.get('site') && info.sites.find(x => x.site === given.get('site'));
@@ -400,13 +403,13 @@ async function begin(info) {
   showPlaces();
 }
 // light or dark, again: the maps are pictures, so they are drawn anew
-function relook() { setLook(); map.draw(); if (S.tab === 'map' && $('near')) drawMaps(); }
+function relook() { setLook(); map.draw(); Guide.redraw(); if (S.tab === 'map' && $('near')) drawMaps(); }
 function events() {
   on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (b) goTab(b.dataset.tab); });
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') settings(); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
@@ -416,7 +419,7 @@ function events() {
   });
   on($('main'), 'focusout', e => { if (e.target.id === 'vFrom' || e.target.id === 'vTo') setTimeout(() => { if (!['vFrom', 'vTo'].includes(document.activeElement?.id) && S.tab === 'day') draw(true); }, 250); });
   // swipe sideways to the next or previous day
-  let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && S.tab !== 'settings' && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && !OVER.includes(S.tab) && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });
   on($('sheet'), 'click', e => { if (e.target.closest('[data-refresh]')) return newSites(); const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
   on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') { $('q').blur(); if ($('goTo')) $('goTo').click(); } }); on($('q'), 'focus', startSearch); $('closePlaces').onclick = () => endSearch();

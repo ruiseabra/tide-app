@@ -65,8 +65,31 @@ const jobs = {
   pixels() {
     const n = data.ids.length, g = data.head.levels.map(l => l.charCodeAt(0)), group = new Uint8Array(n); for (let i = 0; i < n; i++) group[i] = g[data.code[i]];
     return { ids: data.ids.slice(), group };
+  },
+  // length of coast by tide type, 5 degrees of latitude and continent, for the guide. Points get narrower towards the poles: each counts as the coast expected in it
+  async types() {
+    const g = await guide(), n = data.ids.length, L = data.head.levels.length, k = LANDS.length, w = new Float64Array(L), band = new Float64Array(L * 36), bands = new Float64Array(36), cont = g && new Float64Array(L * k), conts = new Float64Array(k); let all = 0, doubtful = 0;
+    for (let i = 0; i < n; i++) {
+      const lat = Math.floor(data.ids[i] / 10800) / 30 - 90, c = Math.cos(lat * Math.PI / 180), v = 2 * c / (1 + c), l = data.code[i], b = Math.min(35, Math.floor((lat + 90) / 5 + 1e-9));
+      w[l] += v; band[l * 36 + b] += v; bands[b] += v; all += v; if (g) { cont[l * k + g.land[i]] += v; conts[g.land[i]] += v; } if (data.flag[i] & 2) doubtful++;
+    }
+    return { levels: data.head.levels, codes: data.code.slice(), w: [...w], band, bands, cont, conts, lands: LANDS, all, doubtful, guide: g && g.text };
+  },
+  // a coastal point of this group, anywhere, with its numbers
+  async guess({ group }) {
+    const is = data.head.levels.map(l => l[0] === group), n = data.ids.length; let i; for (let k = 0; k < 1e6; k++) { i = Math.floor(Math.random() * n); if (is[data.code[i]] && !(data.flag[i] & 2)) break; }
+    const [lat, lon] = data.pos(i), v = {}; for (const k in data.values) v[k] = data.value(k, i); const p = (await data.places(lat, lon, 40))[0]; return { lat, lon, v, group, code: data.head.levels[data.code[i]], name: p ? `${p.km < 2 ? '' : 'Near '}${p.name}` : '' };
   }
 };
+// the texts of the guide and the continent of each point (guide.bin, made by tools/guide.py), locked with a key made from the data file; null when it was made for another one
+const LANDS = ['Africa', 'Antarctica', 'Asia', 'Europe', 'North America', 'Oceania', 'South America'];
+async function guide() {
+  try {
+    const r = await fetch('guide.bin'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), head = await data.blob.slice(8, data.head.start).arrayBuffer();
+    const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', head), 'AES-GCM', false, ['decrypt']), o = await inflate(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))])), n = new DataView(o).getUint32(0, true);
+    return { text: JSON.parse(new TextDecoder().decode(new Uint8Array(o, 4, n))), land: new Uint8Array(o, 4 + n) };
+  } catch (e) { return null; }
+}
 function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
 function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 

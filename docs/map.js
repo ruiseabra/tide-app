@@ -59,8 +59,11 @@ class TideMap {
     const size = Math.max(1.6, Math.min(9, s / 10800 * 0.42 + 0.8)), step = this.z < 2.2 ? 9 : this.z < 3.2 ? 5 : this.z < 4.2 ? 2 : 1;
     const y0 = this.y - this.h / 2 / s, y1 = this.y + this.h / 2 / s, find = y => { let a = 0, b = this.py.length; while (a < b) { const m = (a + b) >> 1; if (this.py[m] > y) a = m + 1; else b = m; } return a; };
     const a = find(y1 + 0.001), b = find(y0 - 0.001), by = {}; g.globalAlpha = this.z > 8 ? 0.8 : 1;
-    for (let i = a; i < b; i += step) { let dx = this.px[i] - this.x; dx -= Math.round(dx); const x = dx * s + this.w / 2; if (x < -5 || x > this.w + 5) continue; (by[this.group[i]] ||= []).push(x, (this.py[i] - this.y) * s + this.h / 2); }
-    for (const k in by) { g.fillStyle = this.colours[String.fromCharCode(k)] || '#888'; const v = by[k]; if (size < 3) for (let i = 0; i < v.length; i += 2) g.fillRect(v[i] - size / 2, v[i + 1] - size / 2, size, size); else { g.beginPath(); for (let i = 0; i < v.length; i += 2) { g.moveTo(v[i] + size / 2, v[i + 1]); g.arc(v[i], v[i + 1], size / 2, 0, 7); } g.fill(); } }
+    for (let i = a; i < b; i += step) { let dx = this.px[i] - this.x; dx -= Math.round(dx); const x = dx * s + this.w / 2; if (x < -5 || x > this.w + 5) continue; (by[this.on ? 0 : this.group[i]] ||= []).push(x, (this.py[i] - this.y) * s + this.h / 2); }
+    if (this.on) {   // (the guide: only some types in colour, over the others in grey; rare ones are all drawn)
+      const every = this.z < 3.2 && this.count() > 40000 ? Math.round(this.count() / 40000) + 1 : 1; for (let i = Math.ceil(a / every) * every; i < b; i += every) { if (!this.on[this.codes[i]]) continue; let dx = this.px[i] - this.x; dx -= Math.round(dx); const x = dx * s + this.w / 2; if (x < -5 || x > this.w + 5) continue; (by[this.group[i]] ||= []).push(x, (this.py[i] - this.y) * s + this.h / 2); }
+    }
+    for (const k in by) { g.fillStyle = k === '0' ? c('--rest') : this.colours[String.fromCharCode(k)] || '#888'; const v = by[k]; if (size < 3) for (let i = 0; i < v.length; i += 2) g.fillRect(v[i] - size / 2, v[i + 1] - size / 2, size, size); else { g.beginPath(); for (let i = 0; i < v.length; i += 2) { g.moveTo(v[i] + size / 2, v[i + 1]); g.arc(v[i], v[i + 1], size / 2, 0, 7); } g.fill(); } }
     g.globalAlpha = 1;
     // CCTBON sites, named once there is room
     const r = this.z < 3 ? 2.6 : this.z < 6 ? 4 : 5.5, used = [];
@@ -74,6 +77,7 @@ class TideMap {
     if (this.me) { const [x, y] = this.screen(this.me.lon, this.me.lat); g.beginPath(); g.arc(x, y, 7, 0, 7); g.fillStyle = '#0a7cff'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
     if (this.pick) { const [x, y] = this.screen(this.pick.lon, this.pick.lat); g.beginPath(); g.arc(x, y, 10, 0, 7); g.fillStyle = '#f0e68c'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#111'; g.stroke(); }
   }
+  count() { if (this.counted !== this.on) { this.counted = this.on; this.many = 0; for (const c of this.codes) this.many += this.on[c]; } return this.many; }
   zoomAt(sx, sy, z) { z = Math.max(this.minZ(), Math.min(13.5, z)); const a = this.scale, b = 256 * 2 ** z, f = 1 / a - 1 / b; this.x += (sx - this.w / 2) * f; this.y += (sy - this.h / 2) * f; this.z = z; this.keep(); }
   keep() { this.x = ((this.x % 1) + 1) % 1; const m = Math.min(0.5, this.h / 2 / this.scale); this.y = Math.max(Math.min(this.y, 1.02 - m), m - 0.02); this.draw(); }
   gestures() {
