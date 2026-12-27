@@ -10,7 +10,7 @@ const jobs = {
   async open() {
     let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
     if (!f.size) return null;
-    data = await Data.open(f); now = null; await newTypes(); data.listed = data.head.built;
+    data = await Data.open(f); now = null; await newTypes(); fetches(); data.listed = data.head.built;
     try { useSites(JSON.parse(await (await (await (await root()).getFileHandle(LIST)).getFile()).text())); } catch (e) { /* no newer list */ }
     return info();
   },
@@ -42,7 +42,7 @@ const jobs = {
     const p = await data.place(q); if (!p) return null;
     const key = [p.lat, p.lon, p.tz, below].join(), kept = now && now.key === key ? now.kept : {}, clock = new Calc.Clock(p.tz), L = kept[any] ||= Calc.longTerm(data.tides, p, clock, below, data.head.years, any);
     now = { p, clock, L, below, key, kept };
-    const { c, ...show } = p, { sorted, dayLows, ...long } = L;
+    const { c, ...show } = p; show.fetch = await fetchAt(p.i); const { sorted, dayLows, ...long } = L;
     show.tz = clock.tz; return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
   },
   day({ day, shift, hours }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift, hours); },
@@ -70,7 +70,7 @@ const jobs = {
   async types() {
     const g = await guide(), n = data.ids.length, L = data.head.levels.length, k = LANDS.length, w = new Float64Array(L), band = new Float64Array(L * 36), bands = new Float64Array(36), cont = g && new Float64Array(L * k), conts = new Float64Array(k); let all = 0, doubtful = 0;
     for (let i = 0; i < n; i++) {
-      const lat = Math.floor(data.ids[i] / 10800) / 30 - 90, c = Math.cos(lat * Math.PI / 180), v = 2 * c / (1 + c), l = data.code[i], b = Math.min(35, Math.floor((lat + 90) / 5 + 1e-9));
+      const row = Math.floor(data.ids[i] / 10800), lat = row / 30 - 90, v = coastIn(row), l = data.code[i], b = Math.min(35, Math.floor((lat + 90) / 5 + 1e-9));
       w[l] += v; band[l * 36 + b] += v; bands[b] += v; all += v; if (g) { cont[l * k + g.land[i]] += v; conts[g.land[i]] += v; } if (data.flag[i] & 2) doubtful++;
     }
     return { levels: data.head.levels, codes: data.code.slice(), w: [...w], band, bands, cont, conts, lands: LANDS, all, doubtful, guide: g && g.text };
@@ -87,11 +87,31 @@ let locked = null;
 async function guide() {
   if (locked && locked.of === data) return locked;
   try {
-    const r = await fetch('guide.bin'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), head = await data.blob.slice(8, data.head.start).arrayBuffer();
-    const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', head), 'AES-GCM', false, ['decrypt']), o = await inflate(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))])), n = new DataView(o).getUint32(0, true);
+    const r = await fetch('guide.bin'); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()), key = await lock(data), o = await inflate(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))])), n = new DataView(o).getUint32(0, true);
     const N = data.ids.length; return locked = { of: data, text: JSON.parse(new TextDecoder().decode(new Uint8Array(o, 4, n))), land: new Uint8Array(o, 4 + n, N), code: new Uint8Array(o, 4 + n + N) };
   } catch (e) { return null; }
 }
+// the fetch of each coastal point (fetch.bin, made by tools/fetch.py), locked in the same way
+let reach = null;
+function fetches() {
+  if (reach && reach.of === data) return reach.got; const d = data;
+  const got = (async () => {
+    try {
+      const r = await fetch('fetch.bin'); if (!r.ok) throw 0; const b = await r.arrayBuffer(), n = d.ids.length, o = await inflate(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, await lock(d), b.slice(12))]));
+      return { sector: new Uint8Array(o, 0, 36 * n), mean: new Uint16Array(o, 36 * n, n) };
+    } catch (e) { if (reach && reach.of === d) reach = null; return null; }
+  })(); reach = { of: d, got }; return got;
+}
+// at a point: km by sector of 10 degrees, clockwise from north (200: no land that near), their mean, and the share of the world's coast with a shorter one. {} where there is none, null without the file
+async function fetchAt(i) {
+  const f = await fetches(); if (!f) return null; const n = data.ids.length, m = f.mean[i]; if (m === 65535) return {}; let less = 0, all = 0, row = -1, w = 0;
+  for (let k = 0; k < n; k++) { if (f.mean[k] === 65535) continue; const r = Math.floor(data.ids[k] / 10800); if (r !== row) { row = r; w = coastIn(r); } all += w; if (f.mean[k] < m) less += w; }
+  return { km: Array.from({ length: 36 }, (_, s) => { const v = f.sector[s * n + i]; return v === 255 ? 200 : 0.2 * 1000 ** ((v - 1) / 254); }), mean: m / 100, rank: less / all };
+}
+// the coast expected in a point of this row: points get narrower towards the poles
+const coastIn = row => { const c = Math.cos((row / 30 - 90) * Math.PI / 180); return 2 * c / (1 + c); };
+// the key made from the header of the data file
+const lock = async d => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', await d.blob.slice(8, d.head.start).arrayBuffer()), 'AES-GCM', false, ['decrypt']);
 function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
 function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 

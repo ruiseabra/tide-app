@@ -27,6 +27,7 @@ const text = (x, y, s, c = '', a = 'start') => `<text class="${c}" x="${f1(x)}" 
 const pad = (v, k = 0.08) => { const a = Math.min(...v), b = Math.max(...v), d = (b - a || 1) * k; return [a - d, b + d]; };
 const monthX = MONTHS.map((m, i) => [i + 1, m[0]]);
 
+const WINDS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], windOf = a => WINDS[Math.round(a / 45) % 8];
 const Charts = {
   // the water through the day, with the night, the mid-shore and the time the middle is dry; at: the time looked at
   day(D, L, shift, at) {
@@ -107,6 +108,13 @@ const Charts = {
     return `<svg id="picker" class="plot" viewBox="0 0 ${w} ${h}" role="img" aria-label="Height on the shore">` + rect(0, Y(L.lower), 210, Y(L.upper), 'mid') + L.logger.map((o, i) => rect(0, Y(o.level + dy / 2) + 0.6, 6 + 200 * o.wet, Y(o.level - dy / 2) - 0.6, i === j ? 'bar on' : 'bar')).join('') +
       `<path class="cursor" d="M0 ${f1(Y(P.level))}H232"/>` + dot(232, Y(P.level), 'field', 12) + `<path class="grip" d="M228 ${f1(Y(P.level) - 2)}l4 -4l4 4M228 ${f1(Y(P.level) + 2)}l4 4l4 -4"/>` +
       text(252, Y(L.highest) + 6, 'highest tide', 'ax') + text(252, Y(L.upper) + 4, 'upper edge', 'ax') + text(252, Y(L.mid) + 4, 'middle', 'ax strong') + text(252, Y(L.lower) + 4, 'lower edge', 'ax') + text(252, Y(L.lowest) + 1, 'lowest tide', 'ax') + '</svg>';
+  },
+  // fetch by direction: 36 sectors, the length of each its km; tap: with areas to touch
+  rose(km, top, tap) {
+    const x = 175, y = 150, R = 122, at = (a, r) => [x + r * Math.sin(a * Math.PI / 180), y - r * Math.cos(a * Math.PI / 180)], wedge = (i, r, g = 0.6) => path([[x, y], ...[-5 + g, 0, 5 - g].map(d => at(10 * i + d, r))]) + 'Z', ring = r => `<circle class="ring" cx="${x}" cy="${y}" r="${f1(r)}"/>`;
+    return `<svg class="plot rose" viewBox="0 0 350 300" role="img" aria-label="Fetch by direction">` + ring(R / 2) + ring(R) + [0, 45, 90, 135].map(a => line([at(a, R), at(a + 180, R)], 'grid')).join('') +
+      km.map((v, i) => `<path class="reach ${v >= 200 ? 'open' : ''}" data-s="${i}" d="${wedge(i, Math.max(1.5, v / top * R))}"/>`).join('') + WINDS.map((w, i) => { const [a, b] = at(45 * i, R + 14); return text(a, b + 4.5, w, i % 2 ? 'ax' : 'strong', 'middle'); }).join('') +
+      [[R / 2, top / 2], [R, top]].map(([r, v]) => { const [a, b] = at(22.5, r); return text(a, b + 4, v + ' km', 'ax', 'middle'); }).join('') + (tap ? km.map((v, i) => `<path class="hit" data-dir="${i}" d="${wedge(i, R + 24, 0)}"/>`).join('') : '') + '</svg>';
   },
   coverage(sites, place) {
     const v = sites.filter(s => s.status === 'installed' && s.range !== null), y = [0, Math.max(...v.map(s => s.range), place.v.range || 0) * 1.06];

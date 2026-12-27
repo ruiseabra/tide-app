@@ -3,5 +3,6 @@
 *.csv
 node_modules
 
-# the locked guide is meant to be published
+# the locked guide and fetch are meant to be published
 !guide.bin
+!fetch.bin
