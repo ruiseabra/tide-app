@@ -29,7 +29,7 @@ class Data {
   // the nearest coastal pixels to a point, nearest first
   near(lat, lon, km, n = 8) {
     const d = km / 111 + 0.04, a = this.first(Math.floor((lat - d + 90) * 30) * 10800), b = this.first(Math.ceil((lat + d + 90) * 30) * 10800), out = [];
-    for (let i = a; i < b; i++) { const p = this.pos(i), k = kmBetween(lat, lon, p[0], p[1]); if (k <= km) out.push([k, i]); }
+    for (let i = a; i < b; i++) { if (this.ghost && this.ghost.has(i)) continue; const p = this.pos(i), k = kmBetween(lat, lon, p[0], p[1]); if (k <= km) out.push([k, i]); }
     return out.sort((x, y) => x[0] - y[0]).slice(0, n);
   }
   value(k, i) { const v = this.values[k][i]; return v === -32768 ? null : v / this.head.scale[k]; }

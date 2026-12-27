@@ -10,7 +10,7 @@ const jobs = {
   async open() {
     let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
     if (!f.size) return null;
-    data = await Data.open(f); now = null; await newTypes(); fetches(); data.listed = data.head.built;
+    data = await Data.open(f); now = null; await newTypes(); await ghosts(); data.listed = data.head.built;
     try { useSites(JSON.parse(await (await (await (await root()).getFileHandle(LIST)).getFile()).text())); } catch (e) { /* no newer list */ }
     return info();
   },
@@ -66,7 +66,7 @@ const jobs = {
   // coastal pixels with the letter of their main tide type, for the map
   pixels() {
     const n = data.ids.length, g = data.head.levels.map(l => l.charCodeAt(0)), group = new Uint8Array(n); for (let i = 0; i < n; i++) group[i] = g[data.code[i]];
-    return { ids: data.ids.slice(), group };
+    const real = i => !data.ghost.has(i); return { ids: data.ids.filter((_, i) => real(i)), group: group.filter((_, i) => real(i)) };   // (types() leaves out the same ones: its codes go with these)
   },
   // length of coast by tide type, 5 degrees of latitude and continent, for the guide. Points get narrower towards the poles: each counts as the coast expected in it
   async types() {
@@ -75,11 +75,11 @@ const jobs = {
       const row = Math.floor(data.ids[i] / 10800), lat = row / 30 - 90, v = coastIn(row), l = data.code[i], b = Math.min(35, Math.floor((lat + 90) / 5 + 1e-9));
       w[l] += v; band[l * 36 + b] += v; bands[b] += v; all += v; if (g) { cont[l * k + g.land[i]] += v; conts[g.land[i]] += v; } if (data.flag[i] & 2) doubtful++;
     }
-    return { levels: data.head.levels, codes: data.code.slice(), w: [...w], band, bands, cont, conts, lands: LANDS, all, doubtful, guide: g && g.text };
+    return { levels: data.head.levels, codes: data.code.filter((_, i) => !data.ghost.has(i)), w: [...w], band, bands, cont, conts, lands: LANDS, all, doubtful, guide: g && g.text };
   },
   // a coastal point of this group, anywhere, with its numbers
   async guess({ group }) {
-    const is = data.head.levels.map(l => l[0] === group), n = data.ids.length; let i; for (let k = 0; k < 1e6; k++) { i = Math.floor(Math.random() * n); if (is[data.code[i]] && !(data.flag[i] & 2)) break; }
+    const is = data.head.levels.map(l => l[0] === group), n = data.ids.length; let i; for (let k = 0; k < 1e6; k++) { i = Math.floor(Math.random() * n); if (is[data.code[i]] && !(data.flag[i] & 2) && !data.ghost.has(i)) break; }
     const [lat, lon] = data.pos(i), v = {}; for (const k in data.values) v[k] = data.value(k, i); const p = (await data.places(lat, lon, 40))[0]; return { lat, lon, v, group, code: data.head.levels[data.code[i]], name: p ? `${p.km < 2 ? '' : 'Near '}${p.name}` : '' };
   }
 };
@@ -103,6 +103,12 @@ function fetches() {
       return { sector: new Uint8Array(o, 0, 36 * n), mean: new Uint16Array(o, 36 * n, n) };
     } catch (e) { if (reach && reach.of === d) reach = null; return null; }
   })(); reach = { of: d, got }; return got;
+}
+// points of the tide model around land that isn't there (a reef drawn too large, open ocean, ice long gone): in these places, [south, north, west, east], those without land within 8 km in any direction, by their fetch. They are left out of the map and of the search for the nearest shore
+const NOWHERE = [[5.8, 6.8, -163, -162], [-70, -68.5, -20, -18], [-68.5, -67.2, 70, 72], [-50.3, -49.3, 122.7, 123.7], [-67.3, -66.5, 145.6, 146.3]];
+async function ghosts() {
+  data.ghost = new Set(); const f = await fetches(); if (!f) return; const n = data.ids.length, far = 1 + Math.ceil(254 * Math.log(40) / Math.log(1000));
+  for (const [s, e, w, o] of NOWHERE) for (let i = data.first(Math.floor((s + 90) * 30) * 10800); i < n; i++) { const [lat, lon] = data.pos(i); if (lat > e) break; if (lon < w || lon > o) continue; let k = 0; while (k < 36 && f.sector[k * n + i] >= far) k++; if (k === 36) data.ghost.add(i); }
 }
 // at a point: km by sector of 10 degrees, clockwise from north (200: no land that near), their mean, and the share of the world's coast with a shorter one. {} where there is none, null without the file
 async function fetchAt(i) {

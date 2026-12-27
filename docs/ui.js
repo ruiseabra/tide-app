@@ -141,7 +141,7 @@ async function over(t) {
   if (t === 'info' && !Guide.isReady) { try { await busy(Guide.ready(map)); } catch (e) { return toast(e.message); } if (S.tab === t) draw(); }
 }
 function drawStrip() {
-  const more = '<button data-pick class="more" aria-label="Other days, in the calendar"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>More</button>';
+  const more = '<button data-cal class="more" aria-label="Other days, in the calendar"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>More</button>';
   $('strip').innerHTML = more + S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('') + more;
   const s = $('strip'), b = s.querySelector('.sel'); s.scrollLeft = b.offsetLeft - s.clientWidth / 2 + 23;
 }
@@ -393,7 +393,7 @@ function draw(keep) {
   const back = $('strip').hidden && !OVER.includes(S.tab); $('strip').hidden = OVER.includes(S.tab); if (back) drawStrip();
   if (S.tab === 'settings') { m.innerHTML = '<div class="day"><span>Settings</span><button id="done">Done</button></div>' + VIEWS.settings(); m.scrollTop = keep ? y : 0; return; }
   if (S.tab === 'info') { m.innerHTML = '<div class="day stay"><span>Tide types</span><button id="gTop">Contents</button><button id="done">Done</button></div>' + Guide.html(); Guide.live(); m.scrollTop = keep ? y : 0; return; }
-  m.innerHTML = `<div class="day"><button id="date" data-pick>${longDay(S.day)}</button><button id="pdf">Save PDF</button><button data-pick>Calendar</button></div><p class="tz">${esc(zone())}</p>` +
+  m.innerHTML = `<div class="day"><button id="date" data-cal>${longDay(S.day)}</button><button id="pdf">Save PDF</button><button data-cal>Calendar</button></div><p class="tz">${esc(zone())}</p>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + '<div class="cols">' + VIEWS[S.tab]() + '</div>';
   m.scrollTop = keep ? y : 0;
   if (S.tab === 'day') drawYear(); if (S.tab === 'map') drawMaps(); if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
@@ -505,12 +505,12 @@ async function begin(info) {
 function relook() { setLook(); map.draw(); Guide.redraw(); if (S.tab === 'map' && $('near')) drawMaps(); }
 function events() {
   on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (b) goTab(b.dataset.tab); });
-  on($('strip'), 'click', e => { if (e.target.closest('[data-pick]')) return pickDay(); const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
+  on($('strip'), 'click', e => { if (e.target.closest('[data-cal]')) return pickDay(); const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'pointerdown', pickInYear); on($('main'), 'pointermove', e => { if (e.pressure || e.pointerType === 'mouse' && !S.picked) pickInYear(e); });
   for (const t of ['click', 'pointerover']) on($('main'), t, e => { const h = e.target.closest('[data-dir]'); if (h) pickDir(+h.dataset.dir); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); const turn = e.target.closest('[data-turn]'); if (turn) { S.year = (S.year || yearOf(S.day)) + +turn.dataset.turn; S.picked = null; draw(true); } const fac = e.target.closest('[data-factor]'); if (fac) setFactor(fac); if (e.target.closest('[data-night]')) setAny(!S.set.any); if (e.target.id === 'yearGo') setDay(+e.target.dataset.open); if (e.target.closest('[data-pick]')) pickDay(); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); const turn = e.target.closest('[data-turn]'); if (turn) { S.year = (S.year || yearOf(S.day)) + +turn.dataset.turn; S.picked = null; draw(true); } const fac = e.target.closest('[data-factor]'); if (fac) setFactor(fac); if (e.target.closest('[data-night]')) setAny(!S.set.any); if (e.target.id === 'yearGo') setDay(+e.target.dataset.open); if (e.target.closest('[data-cal]')) pickDay(); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
