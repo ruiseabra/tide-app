@@ -176,7 +176,9 @@ const FACTORS = {
   rain: { name: 'Little rain', is: d => through(d.day, S.place.season?.rain?.map(x => 1 - x / 100)), say: (d, m) => S.place.season?.rain ? `Rain on ${S.place.season.rain[m]}% of days in ${MONTHS[m]}` : '' },
   air: { name: 'Mild air', is: d => through(d.day, S.place.weather?.air.map(t => Math.max(0, Math.min(1, (t + 5) / 15, (35 - t) / 10)))), say: (d, m) => S.place.weather ? `Air usually ${Math.round(S.place.weather.air[m])} \u00b0C in ${MONTHS[m]}` : '' }
 };
-const dryOf = d => d.work ? Math.min(24, (d.work[1] - d.work[0]) / 3600) : 0, chosenFactors = () => Object.keys(FACTORS).filter(k => (S.set.factors || Object.keys(FACTORS)).includes(k));
+const dryOf = d => d.work ? Math.min(24, (d.work[1] - d.work[0]) / 3600) : 0, savedFactors = () => S.set.factors || Object.keys(FACTORS);
+// with night lows too, the hours dry don't count: without daylight to fit in they say little more than how low the tide is, and can favour neap tides
+const chosenFactors = () => { const v = Object.keys(FACTORS).filter(k => savedFactors().includes(k) && !(S.set.any && k === 'dry')); return v.length ? v : ['low']; };
 const seaMonths = () => { const s = S.place.season; return s?.waveCalm && s.waveCalm.map((x, m) => x === null ? 0 : x / 100 * (1 - s.ice[m] / 100)); };
 // a value by month, on a day: from the middle of one month to the middle of the next
 function through(day, v) { if (!v) return null; const t = dt(day * 86400), x = t.getUTCMonth() + (t.getUTCDate() - 0.5) / new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate() - 0.5, i = Math.floor(x), k = x - i; return v[(i + 12) % 12] * (1 - k) + v[(i + 1) % 12] * k; }
@@ -193,7 +195,7 @@ const verdict = d => LOWNESS.findIndex(q => d.rank >= q[0]);
 function yearCard() {
   const y = S.paper || !S.year ? yearOf(S.day) : S.year, r = S.yearly?.key === yearKey(y) ? S.yearly : null, use = chosenFactors();
   return card('When to go', S.paper ? `Each day by: ${use.map(k => FACTORS[k].name.toLowerCase()).join(', ')}${S.set.any ? '; night lows count' : '; daytime lows only'}` : 'Each day by how good it should be for field work here, compared with the rest of the year. Choose what counts:',
-    (S.paper ? '' : `<div class="picks" role="group" aria-label="What counts">${Object.entries(FACTORS).map(([k, f]) => `<button data-factor="${k}" class="${use.includes(k) ? 'on' : ''}" aria-pressed="${use.includes(k)}">${f.name}</button>`).join('')}<button data-night class="${S.set.any ? 'on' : ''}" aria-pressed="${!!S.set.any}">Night lows too</button></div>`) +
+    (S.paper ? '' : `<div class="picks" role="group" aria-label="What counts">${Object.entries(FACTORS).map(([k, f]) => `<button data-factor="${k}" class="${use.includes(k) ? 'on' : S.set.any && k === 'dry' ? 'idle' : ''}" ${S.set.any && k === 'dry' ? 'aria-disabled="true"' : ''} aria-pressed="${use.includes(k)}">${f.name}</button>`).join('')}<button data-night class="${S.set.any ? 'on' : ''}" aria-pressed="${!!S.set.any}">Night lows too</button></div>`) +
     (S.paper ? `<p class="big">${y}</p>` : `<div class="turn"><button data-turn="-1" aria-label="Year before" ${y <= yearOf(FIRST) ? 'disabled' : ''}>\u2039</button><b>${y}</b><button data-turn="1" aria-label="Year after" ${y >= yearOf(LAST) ? 'disabled' : ''}>\u203a</button></div>`) + `<div id="${S.paper ? '' : 'year'}" class="yearBox">${r ? yearPlot(r) : ''}</div>`);
 }
 function yearPlot(r) {
@@ -209,8 +211,9 @@ function yearPlot(r) {
 async function drawYear() { const y = S.year || yearOf(S.day); let r; try { r = await yearDays(y); } catch (e) { return; } if ($('year') && r.key === yearKey(S.year || yearOf(S.day))) $('year').innerHTML = yearPlot(r); }
 // a factor in or out: only the calendar changes
 function setFactor(b) {
-  const k = b.dataset.factor, v = chosenFactors(), w = v.includes(k) ? v.filter(x => x !== k) : [...v, k]; if (!w.length) return toast('Something has to count.');
-  S.set.factors = w; store.set('settings', S.set); b.className = w.includes(k) ? 'on' : ''; b.setAttribute('aria-pressed', w.includes(k)); const day = S.picked; drawYear().then(() => { if (day) showInYear(day); });
+  const k = b.dataset.factor; if (S.set.any && k === 'dry') return toast('Hours dry counts daylight, so only with daytime lows.');
+  const v = chosenFactors(), w = v.includes(k) ? v.filter(x => x !== k) : [...v, k]; if (!w.length) return toast('Something has to count.');
+  S.set.factors = S.set.any && savedFactors().includes('dry') ? [...w, 'dry'] : w; store.set('settings', S.set); b.className = w.includes(k) ? 'on' : ''; b.setAttribute('aria-pressed', w.includes(k)); const day = S.picked; drawYear().then(() => { if (day) showInYear(day); });
 }
 function pickInYear(e) {
   const s = e.target.closest('.year'); if (!s || !S.yearly) return; const b = s.getBoundingClientRect(), k = 350 / b.width, y = S.yearly.y, m = Math.max(0, Math.min(11, Math.floor(((e.clientY - b.top) * k - 16) / 23))), n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) * k - 30) / 10.3)));
