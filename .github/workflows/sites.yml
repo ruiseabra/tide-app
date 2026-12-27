@@ -1,0 +1,27 @@
+# Keeps the app's copy of the public list of CCTBON sites up to date, on the branch "sites" (one file, one commit).
+# It only reads public pages of cctbon.org. To run it by hand: Actions, Site list, Run workflow.
+name: Site list
+on:
+  schedule: [{ cron: '23 */6 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: sites
+jobs:
+  sites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { CODE: claude/project-thread-1cng2a }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CODE }}' }
+      - run: pip install -q timezonefinder==9.2.0
+      - name: Bring the list up to date
+        run: |
+          mkdir out && cp docs/sites.json out/sites.json
+          if git fetch -q --depth 1 origin sites; then git show FETCH_HEAD:sites.json > out/sites.json; fi
+          cp out/sites.json before.json
+          python3 tools/sites.py out/sites.json
+          if cmp -s out/sites.json before.json; then echo "Nothing new"; exit 0; fi
+          cd out && git init -q -b sites && git add sites.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "CCTBON sites"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sites

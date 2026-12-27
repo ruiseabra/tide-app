@@ -1,7 +1,8 @@
 // Keeps the data file (in the app's private storage) and does the calculations, away from the page.
 'use strict';
 importScripts('zones.js', 'calc.js', 'data.js', 'names.js');
-const FILE = 'tides.ctd', LIST = 'sites.json';   // the list: CCTBON sites newer than those in the data file
+const FILE = 'tides.ctd', LIST = 'sites.json',   // the list: CCTBON sites newer than those in the data file
+  LIVE = 'https://raw.githubusercontent.com/ruiseabra/tide-app/sites/sites.json';   // the copy of cctbon.org's list, renewed every 6 hours (.github/workflows/sites.yml)
 let data = null, now = null;   // now: the place in use, with its long-term numbers
 const root = () => navigator.storage.getDirectory();
 
@@ -26,9 +27,10 @@ const jobs = {
     } catch (e) { w.truncate(0); throw e; } finally { w.close(); }
     return jobs.open();
   },
-  // the newest list of CCTBON sites (cctbon.org's public registry; its pages can't be read from another web app, so a copy is kept beside this one)
+  // the newest list of CCTBON sites (cctbon.org's public registry; its pages can't be read from another web app, so a copy is kept: the live one, or the one beside the app)
   async sites() {
-    let t, l; try { const r = await fetch(LIST, { cache: 'no-store' }); if (!r.ok) throw 0; t = await r.text(); } catch (e) { throw new Error('Couldn\u2019t get the list of sites. It needs internet.'); }
+    let t, l; const get = async (u, more) => { const r = await fetch(u, { cache: 'no-store', ...more }); if (!r.ok) throw 0; return r.text(); };
+    try { t = await get(LIVE, { signal: AbortSignal.timeout(8000) }).catch(() => get(LIST)); } catch (e) { throw new Error('Couldn\u2019t get the list of sites. It needs internet.'); }
     try { l = JSON.parse(t); } catch (e) { l = null; }
     if (!l || l.type !== 'cctbon-sites' || !Array.isArray(l.sites) || l.sites.length < 100 || !l.sites.every(s => s.site && s.label && Number.isFinite(s.lat) && Number.isFinite(s.lon))) throw new Error('The list of sites came damaged. Nothing was changed.');
     if (l.date < data.listed) return { info: info(), fresh: [] };

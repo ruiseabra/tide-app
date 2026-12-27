@@ -340,7 +340,7 @@ const nameRow = n => n ? `<p class="named"><span>${n.kept ? 'Your name' : 'Sugge
 function sheetHome() {
   const r = S.recent.filter(x => !S.favs.some(f => same(f, x)) && !same(x, S.place)).slice(0, 4), p = S.place;
   $('sheet').innerHTML = (p ? `<h3>Open now</h3><h2>${esc(title(p))}</h2><p>${esc([official(p) ? p.site : '', coord(p.lat, p.lon)].filter(Boolean).join(', '))}</p>${official(p) ? '' : nameRow(S.name)}` : '') + (S.favs.length ? '<h3>Favourites</h3>' + S.favs.map(s => placeRow(s)).join('') : '') + (r.length ? '<h3>Recent</h3>' + r.map(s => placeRow(s)).join('') : '') + (p ? '' : S.favs.length || r.length ? '' : '<h2>Choose a shore</h2><p>Tap the coast or a CCTBON site on the map, or type its name above. Colours: tide types.</p>');
-  $('sheet').scrollTop = 0; if (p && $('nameIt')) $('nameIt').onclick = () => editName(sheetHome);
+  $('sheet').insertAdjacentHTML('beforeend', listed()); $('sheet').scrollTop = 0; if (p && $('nameIt')) $('nameIt').onclick = () => editName(sheetHome);
 }
 // the name of a place chosen but not open yet, under its details
 async function nameInSheet(q) {
@@ -362,15 +362,17 @@ async function tapped(t) {
   };
   await show(off && fromMap);
 }
+// the date of the list of sites, with a button to get the newest
+const listed = () => `<div class="listed"><span>CCTBON list of ${dateOf(S.info.listed)}</span><button data-refresh>Refresh sites</button></div>`;
 function search() {
   // nearest first, from the middle of the map: the open site, the phone's position after its button, or wherever the map was moved
   const [lon, lat] = map.world(map.w / 2, map.h / 2), far = x => kmB({ lat, lon }, x), near = l => l.map(x => [far(x), x]).sort((a, b) => a[0] - b[0]), rows = l => l.map(([d, x]) => placeRow(x, km(d))).join('');
-  const s = $('q').value.trim(), plain = plainName; if (!s) { const here = S.place && kmB({ lat, lon }, S.place) < 1, me = map.me && kmB({ lat, lon }, map.me) < 1; $('sheet').innerHTML = (S.favs.length ? '<h3>Favourites</h3>' + rows(near(S.favs)) : '') + `<h3>Installed sites, nearest to ${me ? 'you' : here ? esc(title(S.place)) : 'the middle of the map'} first</h3>` + rows(near(S.info.sites.filter(x => inst(x) && !(here && same(x, S.place))))); return; }
+  const s = $('q').value.trim(), plain = plainName; if (!s) { const here = S.place && kmB({ lat, lon }, S.place) < 1, me = map.me && kmB({ lat, lon }, map.me) < 1; $('sheet').innerHTML = listed() + (S.favs.length ? '<h3>Favourites</h3>' + rows(near(S.favs)) : '') + `<h3>Installed sites, nearest to ${me ? 'you' : here ? esc(title(S.place)) : 'the middle of the map'} first</h3>` + rows(near(S.info.sites.filter(x => inst(x) && !(here && same(x, S.place))))); return; }
   const c = s.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?[,;\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWO])?$/i);
   if (c) { const lat = +c[1] * (/s/i.test(c[2] || '') ? -1 : 1), lon = +c[3] * (/[wo]/i.test(c[4] || '') ? -1 : 1); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { $('sheet').innerHTML = `<h3>Position</h3><button class="pl" id="goTo"><span>${coord(lat, lon)}<small>Show on the map</small></span></button>`; $('goTo').onclick = () => { map.go(lat, lon, 9.5); tapped({ lat, lon, exact: true }); }; return; } }
   const k = plain(s), score = x => { const l = plain(x.label), i = plain(x.site); return i === k ? 0 : l.startsWith(k) || i.startsWith(k) ? 1 : l.split(/[\s-]/).some(w => w.startsWith(k)) ? 2 : l.includes(k) || i.includes(k) ? 3 : plain(x.country || '') === k ? 4 : 9; };
   const r = S.info.sites.map(x => [score(x) + (inst(x) ? 0 : 0.5), x]).filter(v => v[0] < 9).sort((a, b) => a[0] - b[0] || far(a[1]) - far(b[1])).slice(0, 30);
-  $('sheet').innerHTML = r.length ? '<h3>CCTBON sites</h3>' + rows(r.map(v => [far(v[1]), v[1]])) : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>';
+  $('sheet').innerHTML = listed() + (r.length ? '<h3>CCTBON sites</h3>' + rows(r.map(v => [far(v[1]), v[1]])) : '<h2>Nothing found</h2><p>Search the name, code or country of a CCTBON site, or coordinates such as 41.249, -8.726.</p>');
 }
 
 // ---------------------------------------------------------------- start
@@ -416,14 +418,15 @@ function events() {
   // swipe sideways to the next or previous day
   let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && S.tab !== 'settings' && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });
-  on($('sheet'), 'click', e => { const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
+  on($('sheet'), 'click', e => { if (e.target.closest('[data-refresh]')) return newSites(); const p = e.target.closest('[data-place]'); if (p) openPlace(JSON.parse(p.dataset.place)); });
   on($('q'), 'input', search); on($('q'), 'keydown', e => { if (e.key === 'Enter') { $('q').blur(); if ($('goTo')) $('goTo').click(); } }); on($('q'), 'focus', startSearch); $('closePlaces').onclick = () => endSearch();
   $('gps').onclick = () => { if (!navigator.geolocation) return toast('This phone gives no position.'); busy(new Promise(r => navigator.geolocation.getCurrentPosition(p => { const { latitude: lat, longitude: lon } = p.coords; map.me = { lat, lon }; map.go(lat, lon, 10); tapped({ lat, lon }); r(); }, () => { toast('No position. Allow location for this app in Settings.'); r(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }))); };
   on(window, 'resize', () => { if (!$('places').hidden) map.resize(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', relook);
 }
 async function newSites() {
   try {
-    const { info, fresh } = await busy(ask('sites')); S.info = info; map.sites = info.sites; S.maps = null; S.clash = null; await openPlace(S.recent[0], S.day);
+    const { info, fresh } = await busy(ask('sites')); S.info = info; map.sites = info.sites; S.maps = null; S.clash = null;
+    if ($('places').hidden) await openPlace(S.recent[0], S.day); else { if (S.place) { await nameIt(); drawHead(); } map.draw(); if ($('places').classList.contains('typing')) search(); else sheetHome(); }
     toast(S.clash || (fresh.length ? `${fresh.length} new: ${fresh.slice(0, 3).join(', ')}${fresh.length > 3 ? '\u2026' : ''}` : `No new installed sites. List of ${dateOf(info.listed)}.`));
   } catch (e) { toast(e.message); }
 }
