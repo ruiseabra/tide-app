@@ -58,8 +58,9 @@ async function openPlace(q, day) {
   S.name = null; hidePlaces(); $('app').hidden = false; await nameIt(); drawHead(); await setDay(day ?? S.day ?? S.today);
 }
 const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+const FIRST = Date.UTC(2000, 2, 1) / 864e5, LAST = Date.UTC(2060, 8, 30) / 864e5;   // the days the tides can be calculated for
 async function setDay(day, keepScroll) {
-  const lo = Date.UTC(2000, 2, 1) / 864e5, hi = Date.UTC(2060, 9, 1) / 864e5; day = Math.max(lo, Math.min(hi, day));
+  day = Math.max(FIRST, Math.min(LAST, day));
   S.wanted = day; const D = await busy(ask('day', { day, shift: shift(), hours: S.set.visit })); if (S.wanted !== day) return;
   const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) { S.at = undefined; S.now = false; }
   store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
@@ -140,8 +141,24 @@ async function over(t) {
   if (t === 'info' && !Guide.isReady) { try { await busy(Guide.ready(map)); } catch (e) { return toast(e.message); } if (S.tab === t) draw(); }
 }
 function drawStrip() {
-  $('strip').innerHTML = S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('');
+  const more = '<button data-pick class="more" aria-label="Other days, in the calendar"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>More</button>';
+  $('strip').innerHTML = more + S.D.days.map(d => `<button data-day="${d.day}" class="${d.day === S.day ? 'sel' : ''} ${d.day === S.today ? 'today' : ''} ${d.lowerThan >= 0.9 ? 'vlow' : ''}" aria-label="${longDay(d.day)}"><span>${wd(d.day)}</span><b>${dt(d.day * 86400).getUTCDate()}</b><i style="--k:${d.h === undefined ? 0 : (0.06 + 0.94 * d.lowerThan).toFixed(2)}"></i></button>`).join('') + more;
   const s = $('strip'), b = s.querySelector('.sel'); s.scrollLeft = b.offsetLeft - s.clientWidth / 2 + 23;
+}
+
+// ---------------------------------------------------------------- the calendar: any day, with how low its low tide gets (the phone's own date picker reports a change as soon as its month is turned)
+function pickDay() {
+  const d = $('dialog'), of = x => { const t = dt(x * 86400); return [t.getUTCFullYear(), t.getUTCMonth()]; }, first = (y, m) => Date.UTC(y, m, 1) / 864e5; let [y, m] = of(S.day);
+  d.innerHTML = `<div class="cal"><div class="turn"><button id="c0" aria-label="Month before">\u2039</button><select id="cM" aria-label="Month">${MONTHS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><select id="cY" aria-label="Year">${Array.from({ length: of(LAST)[0] - of(FIRST)[0] + 1 }, (_, i) => `<option>${of(FIRST)[0] + i}</option>`).join('')}</select><button id="c1" aria-label="Month after">\u203a</button></div><div class="grid7 names">${[1, 2, 3, 4, 5, 6, 0].map(i => `<span>${DAYS[i]}</span>`).join('')}</div><div class="grid7" id="cD"></div><p class="small">Bars: how low the ${S.set.any ? 'low tide' : 'daytime low'} gets. No bar: ${S.set.any ? 'no low tide' : 'none in daytime'}.</p><div class="row"><button class="btn" id="cX">Close</button><button class="btn" id="cT">Today</button></div></div>`;
+  const show = async () => {
+    const a = first(y, m), n = first(y, m + 1) - a, lead = (dt(a * 86400).getUTCDay() + 6) % 7; $('cM').value = m; $('cY').value = y; $('c0').disabled = a <= FIRST; $('c1').disabled = a + n > LAST;
+    $('cD').innerHTML = '<span></span>'.repeat(lead) + Array.from({ length: n }, (_, i) => { const k = a + i; return `<button data-day="${k}" class="${k === S.day ? 'sel' : ''} ${k === S.today ? 'today' : ''}" aria-label="${longDay(k)}" ${k < FIRST || k > LAST ? 'disabled' : ''}><b>${i + 1}</b><i style="--k:0"></i></button>`; }).join('');
+    let v; try { v = await ask('month', { day: a + 15 }); } catch (e) { return; }
+    if ($('cD')) for (const x of v) { const b = $('cD').querySelector(`[data-day="${x.day}"]`); if (b && x.h !== undefined) { b.lastChild.style.setProperty('--k', (0.06 + 0.94 * x.lowerThan).toFixed(2)); if (x.lowerThan >= 0.9) b.classList.add('vlow'); } }
+  }, turn = k => { [y, m] = of(Math.max(FIRST, Math.min(LAST, first(y, m + k)))); show(); };
+  $('c0').onclick = () => turn(-1); $('c1').onclick = () => turn(1); $('cM').onchange = $('cY').onchange = () => { y = +$('cY').value; m = +$('cM').value; turn(0); };
+  $('cX').onclick = () => d.close(); $('cT').onclick = () => { d.close(); setDay(S.today, true); }; $('cD').onclick = e => { const b = e.target.closest('[data-day]'); if (b) { d.close(); setDay(+b.dataset.day, true); } };
+  show(); d.showModal(); document.activeElement.blur();
 }
 
 // ---------------------------------------------------------------- the user's own hours on the shore
@@ -254,7 +271,12 @@ function pickDir(i) {
 }
 const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
 const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
-const noLow = () => whenBar() + card(S.D.any ? 'No low tide' : 'No daytime low tide', '', `<p class="lead2">No low tide comes${S.D.any ? '' : ' in daylight'} at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + visitCard() + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
+// the high and low tides of a day without a low to work with, and the lowest water while there is light
+function dayTides() {
+  const { D } = S, v = D.tides.filter(e => e.day === S.day), w = D.light && D.curve.filter(c => c[0] >= D.light[0] && c[0] <= D.light[1]).reduce((p, c) => !p || c[1] < p[1] ? c : p, null);
+  return '<dl>' + v.map(e => fact(e.kind === 'low' ? 'Low tide' : 'High tide', `${hm(e.local)}, ${num(e.h)} m`, e.light ? 'In daytime' : 'At night')).join('') + (w ? fact('Lowest water in daytime', `${num(w[1] - shift())} m at ${hm(w[0])}`, `Middle of the mid-shore ${w[1] - shift() < S.L.mid ? 'dry' : 'under water'} then`) : '') + '</dl>';
+}
+const noLow = () => whenBar() + card(S.D.any ? 'No low tide' : 'No daytime low tide', '', `<p class="lead2">No low tide comes${S.D.any ? '' : ' in daylight'} at this place on ${longDay(S.day)}. The rest of the day is below${S.D.any ? '' : ', and \u201cAny low tide\u201d counts the lows at night'}.</p>` + dayTides()) + visitCard() + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
 // ---------------------------------------------------------------- the map tab
 const SHOTS = [['satNear', 'Satellite, close', 800], ['satFar', 'Satellite, far', 12000]];
@@ -308,7 +330,7 @@ function draw(keep) {
   const back = $('strip').hidden && !OVER.includes(S.tab); $('strip').hidden = OVER.includes(S.tab); if (back) drawStrip();
   if (S.tab === 'settings') { m.innerHTML = '<div class="day"><span>Settings</span><button id="done">Done</button></div>' + VIEWS.settings(); m.scrollTop = keep ? y : 0; return; }
   if (S.tab === 'info') { m.innerHTML = '<div class="day stay"><span>Tide types</span><button id="gTop">Contents</button><button id="done">Done</button></div>' + Guide.html(); Guide.live(); m.scrollTop = keep ? y : 0; return; }
-  m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div><p class="tz">${esc(zone())}</p>` +
+  m.innerHTML = `<div class="day"><button id="date" data-pick>${longDay(S.day)}</button><button id="pdf">Save PDF</button><button data-pick>Calendar</button></div><p class="tz">${esc(zone())}</p>` +
     (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + '<div class="cols">' + VIEWS[S.tab]() + '</div>';
   m.scrollTop = keep ? y : 0;
   if (S.tab === 'map') drawMaps(); if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
@@ -420,14 +442,14 @@ async function begin(info) {
 function relook() { setLook(); map.draw(); Guide.redraw(); if (S.tab === 'map' && $('near')) drawMaps(); }
 function events() {
   on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (b) goTab(b.dataset.tab); });
-  on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
+  on($('strip'), 'click', e => { if (e.target.closest('[data-pick]')) return pickDay(); const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   for (const t of ['click', 'pointerover']) on($('main'), t, e => { const h = e.target.closest('[data-dir]'); if (h) pickDir(+h.dataset.dir); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.closest('[data-pick]')) pickDay(); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
-    const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
+    const t = e.target; if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
     if ((t.id === 'vFrom' || t.id === 'vTo') && $('vFrom').value && $('vTo').value) { const v = ['vFrom', 'vTo'].map(k => { const [h, m] = $(k).value.split(':'); return 60 * h + +m; }); if (v[0] !== v[1]) await setVisit(v); }
     if (t.id === 'person') { S.set.person = t.value === 'none' ? null : +t.value; store.set('settings', S.set); }
     if (t.id === 'below') { S.set.below = +t.value; store.set('settings', S.set); await openPlace(S.recent[0], S.day); }
