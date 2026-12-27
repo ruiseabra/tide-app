@@ -42,12 +42,12 @@ const jobs = {
     const p = await data.place(q); if (!p) return null;
     const key = [p.lat, p.lon, p.tz, below].join(), kept = now && now.key === key ? now.kept : {}, clock = new Calc.Clock(p.tz), L = kept[any] ||= Calc.longTerm(data.tides, p, clock, below, data.head.years, any);
     now = { p, clock, L, below, key, kept };
-    const { c, ...show } = p; show.fetch = await fetchAt(p.i); const { sorted, dayLows, ...long } = L;
+    const { c, ...show } = p; show.fetch = await fetchAt(p.i); show.season = await seasonAt(p.plat, p.plon); const { sorted, dayLows, ...long } = L;
     show.tz = clock.tz; return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
   },
   day({ day, shift, hours }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift, hours); },
   // the lowest low of each day, some days either side of one, for the calendars
-  lows({ day, reach }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, 0, null, reach).days; },
+  lows({ day, reach = 17 }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, 0, null, reach, reach).days; },
   near({ lat, lon }) {
     const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
     const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };
@@ -114,6 +114,18 @@ async function fetchAt(i) {
 const coastIn = row => { const c = Math.cos((row / 30 - 90) * Math.PI / 180); return 2 * c / (1 + c); };
 // the key made from the header of the data file
 const lock = async d => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', await d.blob.slice(8, d.head.start).arrayBuffer()), 'AES-GCM', false, ['decrypt']);
+// the usual days of each month at the nearest cells of ERA5 and WAVERYS (season.bin, made by tools/season.py): percent of days with less wind or lower waves than usual there, of days with rain and with sea ice; the usual wind (m/s) and waves (m)
+let year = null;
+async function seasonAt(lat, lon) {
+  if (!year) try { const r = await fetch('season.bin'); if (!r.ok) throw 0; year = await inflate(await r.blob()); } catch (e) { return null; }
+  const v = new DataView(year), n = [v.getUint32(0, true), v.getUint32(4, true)], out = {}; let o = 8;
+  for (const [k, names] of [[0, ['windCalm', 'wind', 'rain']], [1, ['waveCalm', 'waves', 'ice']]]) {
+    const N = n[k], la = new Int16Array(year.slice(o, o + 2 * N)), lo = new Int16Array(year.slice(o + 2 * N, o + 4 * N)), b = new Uint8Array(year, o + 4 * N, 36 * N); let best = 60, j = -1; o += 40 * N;
+    for (let i = 0; i < N; i++) { if (Math.abs(la[i] / 100 - lat) > 0.6) continue; const d = kmBetween(lat, lon, la[i] / 100, lo[i] / 100); if (d < best) { best = d; j = i; } }
+    names.forEach((q, i) => { out[q] = j < 0 ? null : Array.from({ length: 12 }, (_, m) => { const x = b[(12 * i + m) * N + j]; return x === 255 ? null : i === 1 ? x / 10 : x; }); });
+  }
+  return out;
+}
 function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
 function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 

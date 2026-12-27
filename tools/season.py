@@ -10,7 +10,8 @@ import csv, gzip, struct, sys, zlib
 import numpy as np
 
 def layer(f, names):
-    rows = list(csv.DictReader(gzip.open(f, 'rt'))); num = lambda k: np.array([float(r[k]) if r[k] not in ('', 'NA') else np.nan for r in rows])
+    rows = [r for r in csv.DictReader(gzip.open(f, 'rt')) if any(r[f'{names[0]}_{m:02d}'] not in ('', 'NA') for m in range(1, 13))]   # (a few wave cells have no value at all)
+    num = lambda k: np.array([float(r[k]) if r[k] not in ('', 'NA') else np.nan for r in rows])
     lon = (num('lon') + 180) % 360 - 180; out = [np.round(v * 100).astype('<i2').tobytes() for v in (num('lat'), lon)]
     for k in names:
         v = np.array([num(f'{k}_{m:02d}') for m in range(1, 13)]); print(f, k, np.nanmin(v), np.nanmedian(v), np.nanmax(v), int(np.isnan(v).sum()), 'none'); assert np.nanmin(v) >= 0 and (np.nanmax(v) <= 100 or k[1] == 'm')
