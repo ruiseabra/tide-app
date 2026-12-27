@@ -34,7 +34,7 @@ const Charts = {
     return plot({ h: 180, x, y, xt: [0, 4, 8, 12, 16, 20, 24].map(k => [x0 + k * 3600, String(k).padStart(2, '0')]), label: 'Water level through the day', id: 'dayPlot' }, (X, Y, b) => {
       const night = D.light ? [[x[0], D.light[0]], [D.light[1], x[1]]].filter(v => v[1] > v[0]).map(v => rect(X(Math.max(v[0], x[0])), b.t, X(Math.min(v[1], x[1])), b.b, 'night')).join('') : D.low ? '' : rect(b.l, b.t, b.r, b.b, 'night');
       let s = night + (W ? rect(X(Math.max(W[0], x[0])), b.t, X(Math.min(W[1], x[1])), b.b, 'dry') : '') + rect(b.l, Y(L.lower), b.r, Y(L.upper), 'mid') + `<path class="dash" d="M${b.l} ${f1(Y(L.mid))}H${b.r}"/>` + line(D.curve.map(v => [X(v[0]), Y(v[1] - shift)]));
-      if (D.visit) { const v = [Math.max(D.visit.from, x[0]), Math.min(D.visit.to, x[1])]; s += `<path class="visit" d="M${f1(X(v[0]))} ${b.b}V${b.t}H${f1(X(v[1]))}V${b.b}"/>`; }
+      if (D.visit) { const v = [Math.max(D.visit.from, x[0]), Math.min(D.visit.to, x[1])]; s += `<path class="visit" d="M${f1(X(v[0]))} ${b.b}V${b.t}H${f1(X(v[1]))}V${b.b}Z"/>`; }
       if (at !== undefined) { const h = waterAt(D, at) - shift; s += `<path class="cursor" d="M${f1(X(at))} ${b.t}V${b.b}"/>` + dot(X(at), Y(h), 'field', 7); } else if (D.low) s += dot(X(D.low.local), Y(D.low.h - shift));
       return s;
     });
