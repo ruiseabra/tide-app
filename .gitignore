@@ -6,3 +6,4 @@ node_modules
 # the locked guide and fetch are meant to be published
 !guide.bin
 !fetch.bin
+!season.bin

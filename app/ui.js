@@ -62,7 +62,7 @@ const FIRST = Date.UTC(2000, 2, 1) / 864e5, LAST = Date.UTC(2060, 8, 30) / 864e5
 async function setDay(day, keepScroll) {
   day = Math.max(FIRST, Math.min(LAST, day));
   S.wanted = day; const D = await busy(ask('day', { day, shift: shift(), hours: S.set.visit })); if (S.wanted !== day) return;
-  const moved = day !== S.day || !S.D; if (moved) S.year = null; S.day = day; S.D = D; if (moved) { S.at = undefined; S.now = false; }
+  const moved = day !== S.day || !S.D; if (moved) S.year = S.picked = null; S.day = day; S.D = D; if (moved) { S.at = undefined; S.now = false; }
   store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
 }
 // ---------------------------------------------------------------- names of new sites
@@ -153,7 +153,7 @@ function pickDay() {
   const show = async () => {
     const a = first(y, m), n = first(y, m + 1) - a, lead = (dt(a * 86400).getUTCDay() + 6) % 7; $('cM').value = m; $('cY').value = y; $('c0').disabled = a <= FIRST; $('c1').disabled = a + n > LAST;
     $('cD').innerHTML = '<span></span>'.repeat(lead) + Array.from({ length: n }, (_, i) => { const k = a + i; return `<button data-day="${k}" class="${k === S.day ? 'sel' : ''} ${k === S.today ? 'today' : ''}" aria-label="${longDay(k)}" ${k < FIRST || k > LAST ? 'disabled' : ''}><b>${i + 1}</b><i style="--k:0"></i></button>`; }).join('');
-    let v; try { v = await ask('lows', { day: a + 15, reach: 17 }); } catch (e) { return; }
+    let v; try { v = await ask('lows', { day: a + 15 }); } catch (e) { return; }
     if ($('cD')) for (const x of v) { const b = $('cD').querySelector(`[data-day="${x.day}"]`); if (b && x.h !== undefined) { b.lastChild.style.setProperty('--k', (0.06 + 0.94 * x.lowerThan).toFixed(2)); if (x.lowerThan >= 0.9) b.classList.add('vlow'); } }
   }, turn = k => { [y, m] = of(Math.max(FIRST, Math.min(LAST, first(y, m + k)))); show(); };
   $('c0').onclick = () => turn(-1); $('c1').onclick = () => turn(1); $('cM').onchange = $('cY').onchange = () => { y = +$('cY').value; m = +$('cM').value; turn(0); };
@@ -167,22 +167,58 @@ async function yearDays(y) {
   const key = yearKey(y); if (S.yearly?.key === key) return S.yearly; const a = Math.max(FIRST, Date.UTC(y, 0, 1) / 864e5), b = Math.min(LAST, Date.UTC(y, 11, 31) / 864e5), mid = (a + b) >> 1;
   const v = (await ask('lows', { day: mid, reach: b - mid })).filter(d => d.day >= a && d.day <= b); return S.yearly = { key, y, days: v };
 }
+// what can count: how good a day is by it (0 to 1, null: not known here) and what to say of it. Waves, wind, rain and air are those usual at that time of the year
+const FACTORS = {
+  low: { name: 'How low', is: d => d.lowerThan, say: d => `Low tide ${hm(d.local)}, ${num(d.h)} m, lower than ${pct(d.lowerThan)} of ${lowsOf(S.D)}` },
+  dry: { name: 'Hours dry', is: (d, r) => r.long ? Math.min(1, dryOf(d) / r.long) : 0, say: d => dryOf(d) ? `Middle of the mid-shore dry for ${allDay(d.work) ? 'the whole day' : span(dryOf(d))}${S.set.any ? '' : ' of daytime'}` : 'Middle of the mid-shore under water' },
+  waves: { name: 'Low waves', is: d => through(d.day, seaMonths()), say: (d, m) => { const s = S.place.season; return s?.waves?.[m] == null ? s?.ice?.[m] === 100 ? `Sea ice in ${MONTHS[m]}` : '' : `Waves usually ${s.waves[m].toFixed(1)} m in ${MONTHS[m]}, lower than usual here on ${s.waveCalm[m]}% of days${s.ice[m] >= 5 ? `; sea ice on ${s.ice[m]}%` : ''}`; } },
+  wind: { name: 'Little wind', is: d => through(d.day, S.place.season?.windCalm?.map(x => x / 100)), say: (d, m) => S.place.season?.wind ? `Wind usually ${Math.round(3.6 * S.place.season.wind[m])} km/h in ${MONTHS[m]}, less than usual here on ${S.place.season.windCalm[m]}% of days` : '' },
+  rain: { name: 'Little rain', is: d => through(d.day, S.place.season?.rain?.map(x => 1 - x / 100)), say: (d, m) => S.place.season?.rain ? `Rain on ${S.place.season.rain[m]}% of days in ${MONTHS[m]}` : '' },
+  air: { name: 'Mild air', is: d => through(d.day, S.place.weather?.air.map(t => Math.max(0, Math.min(1, (t + 5) / 15, (35 - t) / 10)))), say: (d, m) => S.place.weather ? `Air usually ${Math.round(S.place.weather.air[m])} \u00b0C in ${MONTHS[m]}` : '' }
+};
+const dryOf = d => d.work ? Math.min(24, (d.work[1] - d.work[0]) / 3600) : 0, chosenFactors = () => Object.keys(FACTORS).filter(k => (S.set.factors || Object.keys(FACTORS)).includes(k));
+const seaMonths = () => { const s = S.place.season; return s?.waveCalm && s.waveCalm.map((x, m) => x === null ? 0 : x / 100 * (1 - s.ice[m] / 100)); };
+// a value by month, on a day: from the middle of one month to the middle of the next
+function through(day, v) { if (!v) return null; const t = dt(day * 86400), x = t.getUTCMonth() + (t.getUTCDate() - 0.5) / new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate() - 0.5, i = Math.floor(x), k = x - i; return v[(i + 12) % 12] * (1 - k) + v[(i + 1) % 12] * k; }
+const TIDAL = ['low', 'dry'], VERDICTS = ['Best', 'Good', 'Fair', 'Poor'];
+// each day with a low tide: the factors together (geometric mean, so that a bad one weighs), then its place among the days of the year
+function rate(r) {
+  const lows = r.days.filter(d => d.h !== undefined); r.flat = !lows.length;   // (flat: hardly any tide, so that only the rest can count)
+  const days = r.flat ? r.days : lows, use = chosenFactors().filter(k => !r.flat || !TIDAL.includes(k)), h = days.map(dryOf).sort((a, b) => a - b); r.long = h[Math.floor(0.9 * h.length)] || 0;
+  for (const d of r.days) { d.score = d.rank = undefined; if (d.h === undefined && !r.flat) continue; const v = use.map(k => FACTORS[k].is(d, r)).filter(x => x !== null && !isNaN(x)); d.score = v.length ? Math.exp(v.reduce((s, x) => s + Math.log(Math.max(0.02, x)), 0) / v.length) : 0; }
+  const all = days.map(d => d.score).sort((a, b) => a - b), below = (x, eq) => { let a = 0, b = all.length; while (a < b) { const m = (a + b) >> 1; if (all[m] < x - 1e-9 || eq && all[m] <= x + 1e-9) a = m + 1; else b = m; } return a; };
+  for (const d of days) d.rank = (below(d.score) + below(d.score, true)) / 2 / all.length; return r;
+}
+const verdict = d => LOWNESS.findIndex(q => d.rank >= q[0]);
 function yearCard() {
-  const y = S.paper || !S.year ? yearOf(S.day) : S.year, r = S.yearly?.key === yearKey(y) ? S.yearly : null, low = S.set.any ? 'lowest low tide' : 'daytime low';
-  return card('The whole year', `Each day by how low its ${low} is for this site`, (S.paper ? `<p class="big">${y}</p>` : `<div class="turn"><button data-turn="-1" aria-label="Year before" ${y <= yearOf(FIRST) ? 'disabled' : ''}>\u2039</button><b>${y}</b><button data-turn="1" aria-label="Year after" ${y >= yearOf(LAST) ? 'disabled' : ''}>\u203a</button></div>`) + `<div id="${S.paper ? '' : 'year'}" class="scrub yearBox">${r ? yearPlot(r) : ''}</div>`);
+  const y = S.paper || !S.year ? yearOf(S.day) : S.year, r = S.yearly?.key === yearKey(y) ? S.yearly : null, use = chosenFactors();
+  return card('When to go', S.paper ? `Each day by: ${use.map(k => FACTORS[k].name.toLowerCase()).join(', ')}${S.set.any ? '; night lows count' : '; daytime lows only'}` : 'Each day by how good it should be for field work here, compared with the rest of the year. Choose what counts:',
+    (S.paper ? '' : `<div class="picks" role="group" aria-label="What counts">${Object.entries(FACTORS).map(([k, f]) => `<button data-factor="${k}" class="${use.includes(k) ? 'on' : ''}" aria-pressed="${use.includes(k)}">${f.name}</button>`).join('')}<button data-night class="${S.set.any ? 'on' : ''}" aria-pressed="${!!S.set.any}">Night lows too</button></div>`) +
+    (S.paper ? `<p class="big">${y}</p>` : `<div class="turn"><button data-turn="-1" aria-label="Year before" ${y <= yearOf(FIRST) ? 'disabled' : ''}>\u2039</button><b>${y}</b><button data-turn="1" aria-label="Year after" ${y >= yearOf(LAST) ? 'disabled' : ''}>\u203a</button></div>`) + `<div id="${S.paper ? '' : 'year'}" class="yearBox">${r ? yearPlot(r) : ''}</div>`);
 }
 function yearPlot(r) {
-  const v = r.days.filter(d => d.h !== undefined), best = v.reduce((p, d) => !p || d.h < p.h ? d : p, null), per = Array(12).fill(0); for (const d of v) if (d.lowerThan >= LOWNESS[0][0]) per[dt(d.day * 86400).getUTCMonth()]++;
-  const top = per.map((n, m) => [n, m]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 3);
-  return `<div class="keys">${LOWNESS.map(([, n], i) => `<span><i class="q${i}"></i>${n}</span>`).join('')}<span><i class="none"></i>${S.set.any ? 'No low' : 'No daytime low'}</span></div>` + Charts.year(r.y, r.days, S.day, S.today) + (S.paper ? '' : '<div class="chosen"><span id="yearDay" role="status">Tap a day to see its low tide</span></div>') +
-    (best ? '<dl>' + fact('Lowest', `${wd(best.day)} ${dm(best.day)}, ${hm(best.local)}`, `${num(best.h)} m from mean sea level`) + (top.length ? fact('Best months', top.map(x => MONTHS[x[1]]).join(', '), `${top.map(x => x[0]).join(', ')} very low days. In the year: ${per.reduce((a, b) => a + b)}`) : '') + '</dl>' : '');
+  rate(r); const v = r.days, per = Array(12).fill(0); for (const d of v) if (d.rank !== undefined && verdict(d) === 0) per[dt(d.day * 86400).getUTCMonth()]++;
+  const top = per.map((n, m) => [n, m]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 3), dates = (a, b) => dt(a * 86400).getUTCMonth() === dt(b * 86400).getUTCMonth() ? `${dt(a * 86400).getUTCDate()} to ${dm(b)}` : `${dm(a)} to ${dm(b)}`;
+  // the best trips: five days in a row, apart from each other
+  const runs = v.slice(4).map((_, i) => ({ i, s: v.slice(i, i + 5).reduce((s, d) => s + (d.rank || 0), 0) })).sort((a, b) => b.s - a.s || a.i - b.i), trips = []; for (const t of runs) if (trips.length < 3 && trips.every(q => Math.abs(q.i - t.i) > 7)) trips.push(t);
+  const away = ['waves', 'wind', 'rain', 'air'].filter(k => chosenFactors().includes(k) && FACTORS[k].is(v[0], r) === null).map(k => FACTORS[k].name.toLowerCase());
+  return `<div class="keys">${VERDICTS.map((n, i) => `<span><i class="q${i}"></i>${n}</span>`).join('')}<span><i class="none"></i>${S.set.any ? 'No low' : 'No daytime low'}</span></div><div class="scrub">${Charts.year(r.y, v, S.day, S.today)}</div>` + (S.paper ? '' : '<div class="chosen"><div id="yearDay" role="status">Tap a day to see why</div></div>') +
+    '<dl>' + (v.some(d => d.rank > 0.5 + 1e-9) ? fact('Best trips', dates(v[trips[0].i].day, v[trips[0].i + 4].day), ['Five days in a row', ...trips.slice(1).map(t => 'Then ' + dates(v[t.i].day, v[t.i + 4].day))]) + (top.length ? fact('Best months', top.map(x => MONTHS[x[1]]).join(', '), `With ${top.map(x => x[0]).join(', ')} of the best days`) : '') : '') + '</dl>' +
+    `<p class="sub lead2" style="margin:10px 0 0">Waves, wind, rain and air are the usual ones of each month (${S.info.years.join('\u2013')}), not a forecast. Waves are those of the open sea nearby.${r.flat ? ' There is hardly any tide here, so it doesn\u2019t count.' : ''}${away.length ? ` Not known here: ${away.join(', ')}.` : ''}</p>`;
 }
 async function drawYear() { const y = S.year || yearOf(S.day); let r; try { r = await yearDays(y); } catch (e) { return; } if ($('year') && r.key === yearKey(S.year || yearOf(S.day))) $('year').innerHTML = yearPlot(r); }
+// a factor in or out: only the calendar changes
+function setFactor(b) {
+  const k = b.dataset.factor, v = chosenFactors(), w = v.includes(k) ? v.filter(x => x !== k) : [...v, k]; if (!w.length) return toast('Something has to count.');
+  S.set.factors = w; store.set('settings', S.set); b.className = w.includes(k) ? 'on' : ''; b.setAttribute('aria-pressed', w.includes(k)); const day = S.picked; drawYear().then(() => { if (day) showInYear(day); });
+}
 function pickInYear(e) {
-  const s = e.target.closest('.year'); if (!s) return; const b = s.getBoundingClientRect(), k = 350 / b.width, r = S.yearly, m = Math.max(0, Math.min(11, Math.floor(((e.clientY - b.top) * k - 16) / 23))), n = new Date(Date.UTC(r.y, m + 1, 0)).getUTCDate(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) * k - 30) / 10.3)));
-  const day = Date.UTC(r.y, m, i + 1) / 864e5, d = r.days.find(x => x.day === day), q = s.querySelector('.mark'); if (!d) return; q.setAttribute('x', 30 + i * 10.3); q.setAttribute('y', 15.5 + m * 23);
-  $('yearDay').innerHTML = `<b>${longDay(day)}</b><br>${d.h === undefined ? S.set.any ? 'No low tide' : 'No low tide in daytime' : `${hm(d.local)}, ${num(d.h)} m. ${LOWNESS.find(x => d.lowerThan >= x[0])[1]}: lower than ${pct(d.lowerThan)} of ${lowsOf(S.D)}`}`;
-  let g = $('yearGo'); if (!g) { g = document.createElement('button'); g.id = 'yearGo'; g.className = 'btn'; g.textContent = 'Open'; $('yearDay').after(g); } g.dataset.open = day;
+  const s = e.target.closest('.year'); if (!s || !S.yearly) return; const b = s.getBoundingClientRect(), k = 350 / b.width, y = S.yearly.y, m = Math.max(0, Math.min(11, Math.floor(((e.clientY - b.top) * k - 16) / 23))), n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) * k - 30) / 10.3)));
+  showInYear(Date.UTC(y, m, i + 1) / 864e5);
+}
+function showInYear(day) {
+  const r = S.yearly, d = r.days.find(x => x.day === day), q = document.querySelector('#year .mark'), t = dt(day * 86400), m = t.getUTCMonth(); if (!d || !q) return; S.picked = day; q.setAttribute('x', 30 + (t.getUTCDate() - 1) * 10.3); q.setAttribute('y', 15.5 + m * 23);
+  $('yearDay').innerHTML = `<p><b>${longDay(day)}</b><button class="btn" id="yearGo" data-open="${day}">Open</button></p>` + (d.rank === undefined ? `<span>${S.set.any ? 'No low tide' : 'No low tide in daytime'}</span>` : `<span><b>${VERDICTS[verdict(d)]}</b>, better than ${pct(d.rank)} of the year\u2019s days</span>` + chosenFactors().filter(k => d.h !== undefined || !TIDAL.includes(k)).map(k => FACTORS[k].say(d, m)).filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
 }
 
 // ---------------------------------------------------------------- the user's own hours on the shore
@@ -467,11 +503,11 @@ function relook() { setLook(); map.draw(); Guide.redraw(); if (S.tab === 'map' &
 function events() {
   on($('tabs'), 'click', e => { const b = e.target.closest('[data-tab]'); if (b) goTab(b.dataset.tab); });
   on($('strip'), 'click', e => { if (e.target.closest('[data-pick]')) return pickDay(); const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
-  on($('main'), 'pointerdown', pickInYear); on($('main'), 'pointermove', e => { if (e.pressure || e.pointerType === 'mouse' && !$('yearGo')) pickInYear(e); });
+  on($('main'), 'pointerdown', pickInYear); on($('main'), 'pointermove', e => { if (e.pressure || e.pointerType === 'mouse' && !S.picked) pickInYear(e); });
   for (const t of ['click', 'pointerover']) on($('main'), t, e => { const h = e.target.closest('[data-dir]'); if (h) pickDir(+h.dataset.dir); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); const turn = e.target.closest('[data-turn]'); if (turn) { S.year = (S.year || yearOf(S.day)) + +turn.dataset.turn; draw(true); } if (e.target.id === 'yearGo') setDay(+e.target.dataset.open); if (e.target.closest('[data-pick]')) pickDay(); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); const turn = e.target.closest('[data-turn]'); if (turn) { S.year = (S.year || yearOf(S.day)) + +turn.dataset.turn; S.picked = null; draw(true); } const fac = e.target.closest('[data-factor]'); if (fac) setFactor(fac); if (e.target.closest('[data-night]')) setAny(!S.set.any); if (e.target.id === 'yearGo') setDay(+e.target.dataset.open); if (e.target.closest('[data-pick]')) pickDay(); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') over(S.tab); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
