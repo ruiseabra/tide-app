@@ -138,9 +138,9 @@ const Guide = (() => {
 
   // ---------------------------------------------------------------- the page
   function look() {   // the letter of the open place that is being explained
-    const p = split(S.place.code), t = st.look, l = p[t]; let h;
-    if (l) h = [...l].map(x => `<h3>${esc((t === 'suffix' ? '-' : '') + x + ': ' + nameOf(t, x))}</h3><p class="lead2">${esc(legend(t, x).description)}</p>`).join(''); else h = `<p class="lead2">Nothing here in ${S.place.code}</p>`;
-    $('gRead').innerHTML = `<div class="code2">${TRAITS.map(k => `<button data-look="${k}" class="${k === t ? 'on' : ''}" aria-pressed="${k === t}" aria-label="${esc(G ? G.order[TRAITS.indexOf(k)][2] : k)}">${k === 'group' ? sq(p.group, colour(p.group)) : p[k] ? soft((k === 'suffix' ? '-' : '') + p[k]) : soft('\u00a0')}</button>`).join('')}</div><h3 class="q">${G ? esc(`${G.order[TRAITS.indexOf(t)][1]}. ${G.order[TRAITS.indexOf(t)][2]}`) : ''}</h3>${h}`;
+    const p = split(S.place.code), t = st.look, says = k => p[k] ? [...p[k]].map(x => `<h3>${esc((k === 'suffix' ? '-' : '') + x + ': ' + nameOf(k, x))}</h3><p class="lead2">${esc(legend(k, x).description)}</p>`).join('') : `<p class="lead2">Nothing here in ${S.place.code}</p>`;
+    // all the explanations lie on top of each other and one shows, so that the card is always as tall as the longest
+    $('gRead').innerHTML = `<div class="code2">${TRAITS.map(k => `<button data-look="${k}" class="${k === t ? 'on' : ''}" aria-pressed="${k === t}" aria-label="${esc(G ? G.order[TRAITS.indexOf(k)][2] : k)}">${k === 'group' ? sq(p.group, colour(p.group)) : p[k] ? soft((k === 'suffix' ? '-' : '') + p[k]) : soft('\u00a0')}</button>`).join('')}</div><div class="pile">${TRAITS.map((k, i) => `<div class="${k === t ? '' : 'under0'}" ${k === t ? '' : 'aria-hidden="true"'}><h3 class="q">${G ? esc(`${G.order[i][1]}. ${G.order[i][2]}`) : ''}</h3>${says(k)}</div>`).join('')}</div>`;
   }
   const rowsOf = t => letters(t).map(l => {
     const w = T.levels.reduce((s, c, i) => s + (T.parts[i][t].includes(l) ? T.w[i] : 0), 0), x = legend(t, l);
