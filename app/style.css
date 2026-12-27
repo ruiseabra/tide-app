@@ -127,3 +127,4 @@ dl.two{grid-template-columns:auto 1fr auto 1fr;gap:6px 8px}dl.one{display:block}
 .stay{position:sticky;top:-12px;z-index:3;background:var(--bg);margin:-12px -12px 6px;padding:4px 4px 4px 14px}.stay #gTop{margin-left:auto}.stay #done{margin:0}
 .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;font-weight:600;margin:0 0 8px}.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .pile{display:grid}.pile>div{grid-area:1/1;min-width:0}.under0{visibility:hidden}
+#g14 dd a{font-weight:400;font-size:14px;color:var(--tintText);overflow-wrap:anywhere}
