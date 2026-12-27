@@ -28,6 +28,7 @@ const pad = (v, k = 0.08) => { const a = Math.min(...v), b = Math.max(...v), d =
 const monthX = MONTHS.map((m, i) => [i + 1, m[0]]);
 
 const WINDS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], windOf = a => WINDS[Math.round(a / 45) % 8];
+const LOWNESS = [[0.9, 'Very low'], [0.7, 'Good'], [0.4, 'Average'], [-1, 'Poor']];   // how low a low tide is for its site: the share of the others it is lower than
 const Charts = {
   // the water through the day, with the night, the mid-shore and the time the middle is dry; at: the time looked at
   day(D, L, shift, at) {
@@ -115,6 +116,15 @@ const Charts = {
     return `<svg class="plot rose" viewBox="0 0 350 300" role="img" aria-label="Fetch by direction">` + ring(R / 2) + ring(R) + [0, 45, 90, 135].map(a => line([at(a, R), at(a + 180, R)], 'grid')).join('') +
       km.map((v, i) => `<path class="reach ${v >= 200 ? 'open' : ''}" data-s="${i}" d="${wedge(i, Math.max(1.5, v / top * R))}"/>`).join('') + WINDS.map((w, i) => { const [a, b] = at(45 * i, R + 14); return text(a, b + 4.5, w, i % 2 ? 'ax' : 'strong', 'middle'); }).join('') +
       [[R / 2, top / 2], [R, top]].map(([r, v]) => { const [a, b] = at(22.5, r); return text(a, b + 4, v + ' km', 'ax', 'middle'); }).join('') + (tap ? km.map((v, i) => `<path class="hit" data-dir="${i}" d="${wedge(i, R + 24, 0)}"/>`).join('') : '') + '</svg>';
+  },
+  // a year, one month per row: the darker, the lower the low of the day. days: { day, lowerThan }, from January
+  year(y, days, sel, today) {
+    const at = new Map(days.map(d => [d.day, d])), w = 10.3, h = 23, X = i => 30 + i * w, Y = m => 16 + m * h; let s = [1, 5, 10, 15, 20, 25, 30].map(d => text(X(d - 0.5), 10, d, 'ax', 'middle')).join(''), over = '';
+    for (let m = 0; m < 12; m++) {
+      const a = Date.UTC(y, m, 1) / 864e5, n = Date.UTC(y, m + 1, 1) / 864e5 - a; s += text(0, Y(m) + 15, MONTHS[m].slice(0, 3), 'ax');
+      for (let i = 0; i < n; i++) { const d = at.get(a + i), x = X(i), t = Y(m); if (d) s += d.h === undefined ? `<circle class="none" cx="${f1(x + w / 2)}" cy="${t + h / 2 - 1}" r="1.3"/>` : rect(x + 0.5, t, x + w - 0.5, t + h - 2, 'q' + LOWNESS.findIndex(q => d.lowerThan >= q[0])); if (a + i === sel) over += rect(x, t - 0.5, x + w, t + h - 1.5, 'here'); else if (a + i === today) over += rect(x, t - 0.5, x + w, t + h - 1.5, 'now'); }
+    }
+    return `<svg class="plot year" viewBox="0 0 350 292" role="img" aria-label="How low the low tide of each day of ${y} is">${s}${over}<rect class="mark" width="${w}" height="${h - 1}" x="-99" y="0"/></svg>`;
   },
   coverage(sites, place) {
     const v = sites.filter(s => s.status === 'installed' && s.range !== null), y = [0, Math.max(...v.map(s => s.range), place.v.range || 0) * 1.06];
