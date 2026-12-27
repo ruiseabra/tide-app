@@ -295,7 +295,7 @@ function draw(keep) {
   if (S.tab === 'settings') { m.innerHTML = '<div class="day"><span>Settings</span><button id="done">Done</button></div>' + VIEWS.settings(); m.scrollTop = keep ? y : 0; return; }
   if (S.tab === 'info') { m.innerHTML = '<div class="day stay"><span>Tide types</span><button id="gTop">Contents</button><button id="done">Done</button></div>' + Guide.html(); Guide.live(); m.scrollTop = keep ? y : 0; return; }
   m.innerHTML = `<div class="day"><span>${longDay(S.day)}</span><button id="pdf">Save PDF</button><label>Change<input type="date" id="date" value="${iso(S.day)}" min="2000-03-01" max="2060-09-30" aria-label="Choose a day"></label></div><p class="tz">${esc(zone())}</p>` +
-    (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + VIEWS[S.tab]();
+    (S.hpa !== null && (S.tab === 'day' || S.tab === 'mid') ? `<div class="note"><span>Heights and hours for ${S.hpa} hPa (usual: ${Math.round(usualHpa())})</span><button id="usual">Reset</button></div>` : '') + '<div class="cols">' + VIEWS[S.tab]() + '</div>';
   m.scrollTop = keep ? y : 0;
   if (S.tab === 'map') drawMaps(); if (S.tab === 'mid') live(); if (S.tab === 'logger') logLive();
 }
@@ -385,7 +385,7 @@ function welcome(err) {
   const w = $('welcome'), alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent); w.hidden = false;
   const wave = (a, y, o) => `<path fill="#a9d2e6" opacity="${o}" d="M0 ${y}${Array.from({ length: 41 }, (_, i) => `L${i * 10} ${(y - a * Math.sin(i / 3.3) - a * 0.4 * Math.sin(i / 1.9)).toFixed(1)}`).join('')}L400 300L0 300Z"/>`;
   w.innerHTML = `<svg viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">${wave(34, 120, .16)}${wave(24, 165, .22)}${wave(16, 210, .3)}</svg><h1>Tides and shore heights, offline</h1>` + (err ? `<p class="err">${esc(err)}</p>` : '') +
-    (ios && !alone ? '<p>First add this page to your Home Screen: tap Share, then Add to Home Screen. Then open it from there and load the data file.</p>' : '<p>Load the data file (tides.ctd) once, from Files or iCloud Drive. It stays on this phone and is never sent anywhere.</p>') + `<label class="btn main">Choose the data file<input type="file" id="file" hidden></label>`;
+    (ios && !alone ? '<p>First add this page to your Home Screen: tap Share, then Add to Home Screen. Then open it from there and load the data file.</p>' : '<p>Load the data file (tides.ctd) once, from ' + (ios ? 'Files or iCloud Drive' : 'your files') + '. It stays on this phone and is never sent anywhere.</p>' + (/Android/.test(navigator.userAgent) && !alone ? '<p>To open it as an app, choose Add to Home screen or Install in the browser\u2019s menu.</p>' : '')) + `<label class="btn main">Choose the data file<input type="file" id="file" hidden></label>`;
   on($('file'), 'change', e => e.target.files[0] && loadData(e.target.files[0]));
 }
 async function loadData(file) {
