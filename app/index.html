@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Field Tides</title>
+<meta name="description" content="Tides and shore heights for field work, offline.">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Field Tides">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<script>
+// before anything is drawn: dark when the phone is dark, unless the user keeps the app light
+function setLook() { let light = false; try { light = JSON.parse(localStorage.settings).light; } catch (e) { } document.documentElement.classList.toggle('dark', !light && matchMedia('(prefers-color-scheme: dark)').matches); }
+setLook();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" hidden>
+  <header id="head"></header>
+  <nav id="strip" aria-label="Days"></nav>
+  <main id="main"></main>
+  <nav id="tabs" aria-label="Sections"></nav>
+</div>
+<section id="places" hidden aria-label="Choose a place">
+  <canvas id="map"></canvas>
+  <div id="search"><input id="q" type="search" placeholder="Site name, code or lat, lon" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Search"><button id="closePlaces" hidden>Cancel</button></div>
+  <button id="gps" aria-label="My position"><svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button>
+  <div id="sheet"></div>
+</section>
+<section id="welcome" hidden></section>
+<dialog id="dialog"></dialog>
+<div id="paper" class="paper" aria-hidden="true"></div>
+<div id="busy" hidden><i></i></div>
+<div id="toast" role="status" hidden></div>
+<script src="map.js"></script>
+<script src="charts.js"></script>
+<script src="satellite.js"></script>
+<script src="pdf.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
