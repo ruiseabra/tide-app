@@ -60,7 +60,7 @@ async function openPlace(q, day) {
 const same = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
 async function setDay(day, keepScroll) {
   const lo = Date.UTC(2000, 2, 1) / 864e5, hi = Date.UTC(2060, 9, 1) / 864e5; day = Math.max(lo, Math.min(hi, day));
-  S.wanted = day; const D = await busy(ask('day', { day, shift: shift() })); if (S.wanted !== day) return;
+  S.wanted = day; const D = await busy(ask('day', { day, shift: shift(), hours: S.set.visit })); if (S.wanted !== day) return;
   const moved = day !== S.day || !S.D; S.day = day; S.D = D; if (moved) { S.at = undefined; S.now = false; }
   store.set('last', { q: S.recent[0], day }); drawStrip(); draw(keepScroll ?? !moved);
 }
@@ -142,6 +142,34 @@ function drawStrip() {
   const s = $('strip'), b = s.querySelector('.sel'); s.scrollLeft = b.offsetLeft - s.clientWidth / 2 + 23;
 }
 
+// ---------------------------------------------------------------- the user's own hours on the shore
+const clockOf = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), dryTime = v => v.reduce((s, x) => s + x[1] - x[0], 0), cm = v => Math.round(100 * v) + ' cm';
+function visitCard() {
+  const v = S.set.visit; if (S.paper && !v) return '';
+  if (!v) return card('Your visit', 'Say when you can be there, to see what the shore is like in that time', '<div class="row"><button class="btn main" id="vSet">Set my hours</button></div>');
+  if (S.paper) return card('Your visit', '', `<p class="big">${clockOf(v[0])}<small> to </small>${clockOf(v[1])}</p>` + visitOut());
+  return card('Your visit', '', `<div class="hours"><label>Arrive<input type="time" id="vFrom" value="${clockOf(v[0])}" required></label><label>Leave<input type="time" id="vTo" value="${clockOf(v[1])}" required></label><button class="btn" id="vClear">Clear</button></div><div id="visitOut">${visitOut()}</div>`);
+}
+function visitOut() {
+  const { D, L } = S, V = D.visit, len = V.to - V.from, all = t => t >= len - 90, low = V.lows.reduce((p, e) => !p || e.h < p.h ? e : p, null), way = t => t > 0 ? 'rising' : 'falling';
+  const level = (n, i) => { const v = V.dry[i], t = dryTime(v); return fact(n, !v.length ? 'Under water all the time' : all(t) ? 'Dry all the time' : 'Dry ' + v.map(x => `${hmOn(x[0])} to ${hmOn(x[1])}`).join(' and '), v.length && !all(t) ? `${span(t / 3600)}, ${pct(t / len)} of the visit` : ''); };
+  const from = h => { const k = h - L.mid; return Math.abs(k) < 0.005 ? 'At the middle of the mid-shore' : `${num(Math.abs(k))} m ${k < 0 ? 'below' : 'above'} the middle of the mid-shore`; }, reach = L.lower - V.lowest.h, B = V.best, t1 = dryTime(V.dry[1]);
+  return `<dl>${fact('Low tide', low ? `${hmOn(low.local)}, during the visit` : V.near ? `${span(V.near.gap / 3600)} ${V.near.before ? 'before you arrive' : 'after you leave'}` : 'None near', low ? [`${span((low.local - V.from) / 3600)} after you arrive`, `${span((V.to - low.local) / 3600)} before you leave`] : V.near ? `At ${hmOn(V.near.local)}` : '')}` +
+    fact('Arriving', `Water at ${num(V.arrive.h)} m, ${way(V.arrive.trend)}`, from(V.arrive.h)) + fact('Lowest water', `${num(V.lowest.h)} m at ${hmOn(V.lowest.local)}`, reach >= 0 ? `The whole mid-shore, and ${num(reach)} m below it` : V.lowest.h < L.upper ? `The top ${pct((L.upper - V.lowest.h) / (L.upper - L.lower))} of the mid-shore` : 'The mid-shore stays under water') + fact('Leaving', `Water at ${num(V.leave.h)} m, ${way(V.leave.trend)}`, from(V.leave.h)) +
+    level('Lower edge', 0) + level('Middle', 1) + level('Upper edge', 2) +
+    fact('Fastest rise', V.rise < 0.005 ? 'The water doesn\u2019t rise' : `${cm(V.rise)} in 10 min`, V.rise < 0.005 ? '' : `From ${hmOn(V.riseAt)}`) + (V.back !== null ? fact('Way back', `Middle covered at ${hmOn(V.back)}`, `${span((V.back - V.to) / 3600)} after you leave`) : '') +
+    fact('Sun', V.sun[1] < -0.8 ? 'Down all the time' : `${V.sun[0] < 0 ? 'Down' : Math.round(V.sun[0]) + '\u00b0'} to ${Math.round(V.sun[1])}\u00b0 high`, V.dark > 0 && !D.any ? `Too dark for ${span(V.dark / 3600)}` : '') +
+    (B ? B.dry > t1 + 600 || t1 < 600 && B.dry > t1 ? fact('Better hours', `${hmOn(B.local)} to ${hmOn(B.local + len)}`, `As long, with the middle dry for ${span(B.dry / 3600)}`) : fact('Better hours', B.dry < 60 ? 'None this day' : 'No, these are the best', B.dry < 60 ? 'The middle of the mid-shore stays under water' : 'For the time with the middle dry') : '') + '</dl>' +
+    `<h3>The same hours on other days</h3><div class="tight">${table(['Day', 'Lowest', 'm', 'Middle dry'], V.days.map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, hm(d.lowest.local), num(d.lowest.h), d.dry ? all(d.dry) ? 'all the time' : span(d.dry / 3600) : '\u2013'] })))}</div><p class="sub lead2" style="margin:8px 0 0">Heights from mean sea level, without waves: they reach higher.</p>`;
+}
+// the results follow the hours as they are chosen; the rest of the page only when the picker closes, which drawing would close too
+async function setVisit(v, all) {
+  S.set.visit = v; store.set('settings', S.set); const day = S.day, D = await ask('day', { day, shift: shift(), hours: v }); if (S.day !== day || S.set.visit !== v) return;
+  S.D = D; if (all || !$('visitOut')) draw(true); else $('visitOut').innerHTML = visitOut();
+}
+// to begin with: an hour and a half either side of the low, on quarters of an hour
+const firstHours = () => { const l = S.D.low, m = l ? Math.round((l.local - S.day * 86400) / 900) * 15 : 690; return [m - 90, m + 90].map(x => (x + 1440) % 1440); };
+
 // ---------------------------------------------------------------- sections
 const VIEWS = {
   day() {
@@ -154,8 +182,8 @@ const VIEWS = {
       fact('Sun', l.elev >= 3 ? Math.round(l.elev) + '\u00b0 high' : l.elev > -1 ? 'On the horizon' : l.elev > -6 ? 'Just below the horizon' : Math.round(-l.elev) + '\u00b0 below the horizon', (n => Math.abs(dh) < 0.25 ? 'At ' + n : span(dh) + (dh < 0 ? ' before ' : ' after ') + n)(l.light ? 'solar noon' : 'solar midnight')) +
       (o ? fact('Other low', `${hm(o.local)}, ${num(o.h)} m`, o.light ? 'In daytime' : 'At night') : '') +
       (u !== null ? fact('Usual hour', Math.abs(l.hour - u) < 0.75 ? 'About this one' : span(l.hour - u) + (l.hour > u ? ' earlier' : ' later'), 'For the lowest lows near midday') : '') +
-      (D.best && D.best.day !== S.day ? fact('Best nearby', `${wd(D.best.day)} ${dm(D.best.day)}, ${hm(D.best.local)}`, `${num(D.best.h)} m, within two weeks`) : '') + '</dl>') +
-      card('The day at a glance', `Yellow: middle of the mid-shore dry${inDay(D)}. Grey band: mid-shore. Dark: night`, Charts.day(D, L, shift())) +
+      (D.best && D.best.day !== S.day ? fact('Best nearby', `${wd(D.best.day)} ${dm(D.best.day)}, ${hm(D.best.local)}`, `${num(D.best.h)} m, within two weeks`) : '') + '</dl>') + visitCard() +
+      card('The day at a glance', `Yellow: middle of the mid-shore dry${inDay(D)}. Grey band: mid-shore. Dark: night${D.visit ? '. Outlined: your visit' : ''}`, Charts.day(D, L, shift())) +
       card('Working hours', '', `<p class="big">${!W ? '<small>Under water all day</small>' : allDay(W) ? '<small>Dry all day</small>' : `${hm(W[0])}<small> to </small>${hm(W[1])}`}</p><p class="lead2">Middle of the mid-shore out of the water${inDay(D)}${W && !allDay(W) && Math.floor(W[1] / 86400) > S.day ? ', until the next day' : W && !allDay(W) && Math.floor(W[0] / 86400) < S.day ? ', from the day before' : ''}</p><dl>${row('Lower edge', 0)}${row('Upper edge', 2)}${fact('Water back', `${num(D.rise)} m up in 2 h`, 'After the low tide')}${D.sun ? fact('Sun up', D.sun[1] - D.sun[0] >= 86000 ? 'All day' : `${hm(D.sun[0])} to ${hm(D.sun[1])}`, D.sun[1] - D.sun[0] < 86000 ? span((D.sun[1] - D.sun[0]) / 3600) : '') : fact('Sun up', 'Not this day')}</dl>`) +
       card('If the day has to change', `Lowest ${D.any ? 'low tide' : 'daytime low'} of each day${D.any ? ' (n: at night)' : ''}. Dry: middle of the mid-shore${inDay(D)}` + (S.paper ? '' : '. Tap a day to open it'), '<div class="tight">' + table(['Day', 'Low', 'm', 'Dry', 'h:min'], D.days.filter(d => Math.abs(d.day - S.day) <= 5).map(d => ({ c: d.day === S.day ? 'f' : '', day: d.day, v: [`${wd(d.day)} ${dm(d.day)}`, d.h === undefined ? '\u2013' : hm(d.local) + (D.any && !d.light ? ' n' : ''), d.h === undefined ? '' : num(d.h), !d.work ? '\u2013' : allDay(d.work) ? 'all day' : `${hm(d.work[0])}\u2013${hm(d.work[1])}`, d.work && allDay(d.work) ? '' : hcell(d.work)] }))) + '</div>');
   },
@@ -210,7 +238,7 @@ const VIEWS = {
 };
 const kmB = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
 const steps = p => { const s = Math.max(5, Math.ceil((p.v.weather_ratio === null ? 2 : p.v.weather_ratio * p.v.range / 2 / K / 2) / 5) * 5), c = Math.round(usualHpa() / 5) * 5; return [-2, -1, 0, 1, 2].map(k => c + k * s); };
-const noLow = () => whenBar() + card(S.D.any ? 'No low tide' : 'No daytime low tide', '', `<p class="lead2">No low tide comes${S.D.any ? '' : ' in daylight'} at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
+const noLow = () => whenBar() + card(S.D.any ? 'No low tide' : 'No daytime low tide', '', `<p class="lead2">No low tide comes${S.D.any ? '' : ' in daylight'} at this place on ${longDay(S.day)}. Try the days next to it.</p>`) + visitCard() + card('The day at a glance', 'Grey band: mid-shore. Dark: night', Charts.day(S.D, S.L, shift()));
 
 // ---------------------------------------------------------------- the map tab
 const SHOTS = [['satNear', 'Satellite, close', 800], ['satFar', 'Satellite, far', 12000]];
@@ -271,19 +299,20 @@ function draw(keep) {
 
 // the shore as the water moves: drag along the day
 function live() {
-  const box = $('live'), { D, L } = S, u = usualHpa();
-  box.innerHTML = `<div class="seg" role="group" aria-label="Water level">${D.low ? '<button id="toLow">Low tide</button>' : ''}<button id="toNow">Now</button></div><p class="big" id="lv1"></p><p class="lead2" id="lv2"></p><div id="lvShore"></div><p class="sub lead2" style="margin:6px 0 0">Metres from the water, to scale${S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}. Drag along the day:</p><div class="scrub" id="lvDay"></div><div class="row">${u ? '<span class="step"><button id="pm" aria-label="Lower pressure">\u2212</button><b id="hpa"></b><button id="pp" aria-label="Higher pressure">+</button></span><button class="btn" id="p0">Reset</button>' : ''}</div>${u ? `<p class="sub lead2" style="margin:8px 0 0">Air pressure at sea level. ${Math.round(u)} hPa is the mean here over ${L.years.join('\u2013')}, not today\u2019s: set today\u2019s with \u2212 and +.</p>` : ''}`;
+  const box = $('live'), { D, L } = S, u = usualHpa(), ends = D.visit ? [['toFrom', D.visit.from, 'Arrive'], ['toTo', D.visit.to, 'Leave']].filter(v => v[1] <= (S.day + 1) * 86400) : [];
+  box.innerHTML = `<div class="seg" role="group" aria-label="Water level">${D.low ? '<button id="toLow">Low tide</button>' : ''}${ends.map(([id, , n]) => `<button id="${id}">${n}</button>`).join('')}<button id="toNow">Now</button></div><p class="big" id="lv1"></p><p class="lead2" id="lv2"></p><div id="lvShore"></div><p class="sub lead2" style="margin:6px 0 0">Metres from the water, to scale${S.set.person ? `; person: ${(S.set.person / 100).toFixed(2)} m` : ''}. Drag along the day:</p><div class="scrub" id="lvDay"></div><div class="row">${u ? '<span class="step"><button id="pm" aria-label="Lower pressure">\u2212</button><b id="hpa"></b><button id="pp" aria-label="Higher pressure">+</button></span><button class="btn" id="p0">Reset</button>' : ''}</div>${u ? `<p class="sub lead2" style="margin:8px 0 0">Air pressure at sea level. ${Math.round(u)} hPa is the mean here over ${L.years.join('\u2013')}, not today\u2019s: set today\u2019s with \u2212 and +.</p>` : ''}`;
   const show = () => {
     if (S.now) S.at = Math.max(S.day * 86400, Math.min((S.day + 1) * 86400, localNow(new Date())));
     const w = waterAt(D, S.at) - shift(), a = L.lower - w, b = L.upper - w, low = D.low && Math.abs(S.at - D.low.local) < 90;
     $('lv1').innerHTML = b <= 0 ? '<small>Mid-shore under water</small>' : `${num(Math.max(a, 0))}<small> to </small>${num(b)}<small> m</small>`;
     $('lv2').textContent = (b <= 0 ? `by ${num(-b)} to ${num(-a)} m` : a < 0 ? 'Lower edge under water' : 'Mid-shore above the water') + ` at ${hm(S.at)}` + (S.now ? waterAt(D, S.at + 300) > waterAt(D, S.at - 300) ? ', now, rising' : ', now, falling' : low ? ', low tide' : '');
-    for (const [id, yes] of [['toLow', low && !S.now], ['toNow', S.now]]) if ($(id)) { $(id).className = yes ? 'on' : ''; $(id).setAttribute('aria-pressed', !!yes); }
+    for (const [id, yes] of [['toLow', low && !S.now], ['toNow', S.now], ...ends.map(([id, t]) => [id, !S.now && !low && Math.abs(S.at - t) < 30])]) if ($(id)) { $(id).className = yes ? 'on' : ''; $(id).setAttribute('aria-pressed', !!yes); }
     $('lvShore').innerHTML = Charts.shore(L, w, S.set.person, hm(S.at) + (S.now ? ' now' : low ? ' low tide' : ' water')); $('lvDay').innerHTML = Charts.day(D, L, shift(), S.at); if (u) { $('hpa').textContent = (S.hpa ?? Math.round(u)) + ' hPa'; $('p0').disabled = S.hpa === null; $('p0').setAttribute('aria-label', `Reset to the usual pressure, ${Math.round(u)} hPa`); }
   };
   show(); clearInterval(live.t); live.t = setInterval(() => { if (!S.now || S.tab !== 'mid' || document.hidden || !$('lvShore')) return; if (Math.floor(localNow(new Date()) / 86400) !== S.day) goNow(); else show(); }, 15000);
   drag($('lvDay'), e => { const r = $('lvDay').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 350 - 34) / 306; let t = S.day * 86400 + Math.round(Math.max(0, Math.min(1, x)) * 1440) * 60; if (D.low && Math.abs(t - D.low.local) < 420) t = D.low.local; S.at = t; S.now = false; show(); });
   if ($('toLow')) $('toLow').onclick = () => { S.at = D.low.local; S.now = false; show(); };
+  for (const [id, t] of ends) $(id).onclick = () => { S.at = t; S.now = false; show(); };
   $('toNow').onclick = goNow;
   if (u) { let t; const move = k => { const at = S.at; S.hpa = Math.max(920, Math.min(1070, (S.hpa ?? Math.round(u)) + k)); if (S.hpa === Math.round(u)) S.hpa = null; show(); clearTimeout(t); t = setTimeout(async () => { await setDay(S.day, true); S.at = at; if (S.tab === 'mid') live(); }, 700); }; $('pm').onclick = () => move(-1); $('pp').onclick = () => move(1); $('p0').onclick = () => move(Math.round(u) - (S.hpa ?? Math.round(u))); }
 }
@@ -375,13 +404,15 @@ function events() {
   on($('strip'), 'click', e => { const b = e.target.closest('[data-day]'); if (b) setDay(+b.dataset.day, true); });
   on($('main'), 'click', e => {
     const d = e.target.closest('tr[data-day]'), g = e.target.closest('[data-seg]'), p = e.target.closest('[data-place]');
-    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') settings(); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
+    if (d && +d.dataset.day !== S.day) setDay(+d.dataset.day); if (g && g.dataset.seg) { S.seg = g.dataset.seg; draw(); } const w = e.target.closest('[data-any]'); if (w) setAny(w.dataset.any === 'true'); const look = e.target.closest('[data-light]'); if (look) { S.set.light = look.dataset.light === 'true'; store.set('settings', S.set); relook(); draw(true); } const mean = e.target.closest('[data-mean]'); if (mean) { S.set.mean = mean.dataset.mean === 'true'; store.set('settings', S.set); draw(true); } if (p) openPlace(JSON.parse(p.dataset.place)); if (e.target.id === 'pdf') exportPdf(); if (e.target.id === 'done') settings(); if (e.target.id === 'vSet') setVisit(firstHours(), true); if (e.target.id === 'vClear') setVisit(null, true); if (e.target.id === 'newSites') newSites(); if (e.target.id === 'rename2') editName(); if (e.target.id === 'usual') { S.hpa = null; setDay(S.day, true); }
   });
   on($('main'), 'change', async e => {
     const t = e.target; if (t.id === 'date' && t.value) setDay(Date.parse(t.value) / 864e5); if (t.id === 'newData' && t.files[0]) loadData(t.files[0]);
+    if ((t.id === 'vFrom' || t.id === 'vTo') && $('vFrom').value && $('vTo').value) { const v = ['vFrom', 'vTo'].map(k => { const [h, m] = $(k).value.split(':'); return 60 * h + +m; }); if (v[0] !== v[1]) await setVisit(v); }
     if (t.id === 'person') { S.set.person = t.value === 'none' ? null : +t.value; store.set('settings', S.set); }
     if (t.id === 'below') { S.set.below = +t.value; store.set('settings', S.set); await openPlace(S.recent[0], S.day); }
   });
+  on($('main'), 'focusout', e => { if (e.target.id === 'vFrom' || e.target.id === 'vTo') setTimeout(() => { if (!['vFrom', 'vTo'].includes(document.activeElement?.id) && S.tab === 'day') draw(true); }, 250); });
   // swipe sideways to the next or previous day
   let s = null; on($('main'), 'touchstart', e => { s = e.touches.length === 1 && S.tab !== 'settings' && !e.target.closest('.scrub,input,select') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   on($('main'), 'touchend', e => { if (!s) return; const t = e.changedTouches[0], dx = t.clientX - s[0], dy = t.clientY - s[1]; s = null; if (Math.abs(dx) > 70 && Math.abs(dx) > 2.2 * Math.abs(dy)) setDay(S.day + (dx < 0 ? 1 : -1), true); }, { passive: true });

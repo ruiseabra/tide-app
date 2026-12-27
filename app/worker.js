@@ -43,7 +43,7 @@ const jobs = {
     const { c, ...show } = p, { sorted, dayLows, ...long } = L;
     show.tz = clock.tz; return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
   },
-  day({ day, shift }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift); },
+  day({ day, shift, hours }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift, hours); },
   near({ lat, lon }) {
     const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
     const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };

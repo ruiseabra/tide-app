@@ -208,10 +208,32 @@ function longTerm(tides, place, clock, below, years, any = false) {
 const lowerThan = (L, h) => { const s = L.sorted; if (!s.length) return NaN; let a = 0, b = s.length; while (a < b) { const m = (a + b) >> 1; if (s[m] <= h) a = m + 1; else b = m; } return 1 - a / s.length; };
 const daysAYear = (L, h) => { const s = L.dayLows; let a = 0, b = s.length; while (a < b) { const m = (a + b) >> 1; if (s[m] <= h) a = m + 1; else b = m; } return a / L.nDays * 365.25; };
 
+// ---------------------------------------------------------------- the hours someone can be on the shore
+// from, to: minutes of the local day (to before from: past midnight). water(t): height of the water; lows: the low tides around;
+// up(t): height of the sun, degrees; ok(elev): light enough to work
+function visit(d, from, to, water, clock, L, lows, up, ok) {
+  const l0 = d * DAY + from * 60, len = (to > from ? to - from : to + 1440 - from) * 60, a = clock.instant(l0), b = a + len, n = len / 60, w = Float64Array.from({ length: n + 1 }, (_, i) => water(a + i * 60)), at = i => clock.local(a + i * 60);
+  let lo = 0, hi = 0, rise = 0, riseAt = 0; for (let i = 0; i <= n; i++) { if (w[i] < w[lo]) lo = i; if (w[i] > w[hi]) hi = i; const v = water(a + i * 60 + 600) - w[i]; if (i + 10 <= n && v > rise) { rise = v; riseAt = i; } }
+  // when each level is out of the water during the visit: [start, end] of each time
+  const dry = [L.lower, L.mid, L.upper].map(v => { const out = []; let s = -1; for (let i = 0; i <= n + 1; i++) { const u = i <= n && w[i] < v; if (u && s < 0) s = i; if (!u && s >= 0) { if (i - 1 > s) out.push([at(s), at(i - 1)]); s = -1; } } return out; });
+  const trend = i => Math.sign(water(a + i * 60 + 300) - water(a + i * 60 - 300)), sun = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => up(a + len * k / 8)); let dark = 0; for (let i = 0; i < n; i += 5) if (!ok(up(a + (i + 2.5) * 60))) dark += Math.min(5, n - i) * 60;
+  let back = null; if (w[n] < L.mid) for (let i = 1; i <= 1440 && back === null; i++) if (water(b + i * 60) >= L.mid) back = clock.local(b + i * 60);
+  const inside = lows.filter(e => e.t >= a && e.t <= b), near = lows.reduce((p, e) => { const k = Math.max(a - e.t, e.t - b); return !p || k < p.k ? { k, e } : p; }, null);
+  return { from: at(0), to: at(n), arrive: { h: w[0], trend: trend(0) }, leave: { h: w[n], trend: trend(n) }, lowest: { h: w[lo], local: at(lo) }, highest: { h: w[hi], local: at(hi) }, dry, rise, riseAt: at(riseAt), back, dark, sun: [Math.min(...sun), Math.max(...sun)],
+    lows: inside.map(e => ({ local: e.local, h: e.h })), near: near && near.k > 0 ? { local: near.e.local, h: near.e.h, before: near.e.t < a, gap: near.k } : null };
+}
+// the start of the same number of hours, that day, with the middle dry the longest and then the water lowest on average; or null
+function bestStart(d, len, water, clock, mid, up, ok) {
+  const a = clock.instant(d * DAY), step = 300, n = Math.round(len / step), m = 288 + n, w = new Float64Array(m + 1), dry = new Float64Array(m + 2), sum = new Float64Array(m + 2), dark = new Float64Array(m + 2);
+  for (let i = 0; i <= m; i++) { w[i] = water(a + i * step); dry[i + 1] = dry[i] + (w[i] < mid); sum[i + 1] = sum[i] + w[i]; dark[i + 1] = dark[i] + !ok(up(a + i * step)); }
+  let best = null; for (let i = 0; i < 288; i += 3) { const j = i + n + 1; if (dark[j] - dark[i] > 0) continue; const v = dry[j] - dry[i], s = sum[j] - sum[i]; if (!best || v > best.v || v === best.v && s < best.s) best = { i, v, s }; }
+  return best && { local: clock.local(a + best.i * step), dry: Math.min(len, Math.max(0, best.v - (best.v > n ? 1 : 0)) * step) };
+}
+
 // ---------------------------------------------------------------- one day at a place
 // day: local day number; below: degrees the sun may be under the horizon; shift: how much air pressure
 // lowers the water (m), used for the heights above the water and the working hours, not for the predicted tides
-function fieldDay(tides, place, clock, L, day, below, shift, reach = 30) {
+function fieldDay(tides, place, clock, L, day, below, shift, hours = null, reach = 30) {
   const step = 300, ta = Math.floor((clock.instant(day * DAY) - (reach + 1.5) * DAY) / step) * step, n = Math.round((2 * reach + 4) * DAY / step);
   const h = tides.series(place.c, place.plat, ta, step, n), { lat, lon } = place;
   const mark = (e, kind) => { const local = clock.local(e.t), s = sunAt(e.t, lat, lon); return { ...e, kind, local, day: dayOf(local), elev: s.elev, hour: s.hour, light: s.elev > -below }; };
@@ -233,6 +255,11 @@ function fieldDay(tides, place, clock, L, day, below, shift, reach = 30) {
   out.range = out.curve.reduce((p, v) => Math.max(p, v[1]), -9e9) - out.curve.reduce((p, v) => Math.min(p, v[1]), 9e9);
   const noon = clock.instant(day * DAY + 43200), sm = mod(solarMinutes(noon, lon, sun(noon).eot), 1440), t12 = noon + (720 - sm) * 60;   // solar noon
   out.sun = span(lightWindow(t12, lat, lon, 0.833)); out.light = span(lightWindow(t12, lat, lon, below));
+  if (hours) {
+    const water = t => interp(h, ta, step, t) - shift, up = t => sunAt(t, lat, lon).elev, ok = e => any || e > -below, [f, to] = hours, one = d => visit(d, f, to, water, clock, L, lo, up, ok), V = out.visit = one(day);
+    V.best = bestStart(day, V.to - V.from, water, clock, L.mid, up, ok);
+    V.days = []; for (let d = day - 5; d <= day + 5; d++) { const v = d === day ? V : one(d); V.days.push({ day: d, lowest: v.lowest, dry: v.dry[1].reduce((s, x) => s + x[1] - x[0], 0) }); }
+  }
   if (!low) return out;
   const near = out.month.reduce((p, e) => !p || e.h < p.h ? e : p, null);
   Object.assign(out, {
