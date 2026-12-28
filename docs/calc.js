@@ -233,7 +233,7 @@ function bestStart(d, len, water, clock, mid, up, ok) {
 // ---------------------------------------------------------------- one day at a place
 // day: local day number; below: degrees the sun may be under the horizon; shift: how much air pressure
 // lowers the water (m), used for the heights above the water and the working hours, not for the predicted tides
-function fieldDay(tides, place, clock, L, day, below, shift, hours = null, reach = 30, worked = 7) {   // reach, worked: days either side with their low, and with the hours the middle of the mid-shore is dry
+function fieldDay(tides, place, clock, L, day, below, shift, hours = null, reach = 30, worked = 7, level = L.mid) {   // reach, worked: days either side with their low, and with the hours that level is dry (as a rule the middle of the mid-shore)
 
   const step = 300, ta = Math.floor((clock.instant(day * DAY) - (reach + 1.5) * DAY) / step) * step, n = Math.round((2 * reach + 4) * DAY / step);
   const h = tides.series(place.c, place.plat, ta, step, n), { lat, lon } = place;
@@ -244,7 +244,7 @@ function fieldDay(tides, place, clock, L, day, below, shift, hours = null, reach
   const work = (e, level) => { const dry = dryWindow(h, ta, step, e.t, level + shift); return any ? dry : both(dry, lightWindow(e.t, lat, lon, below)); };
   const span = w => w && w.map(t => clock.local(t));
   const days = [];
-  for (let d = day - reach; d <= day + reach; d++) { const e = best(d); days.push(e ? { day: d, local: e.local, h: e.h, light: e.light, lowerThan: lowerThan(L, e.h), work: Math.abs(d - day) <= worked ? span(work(e, L.mid)) : undefined } : { day: d }); }
+  for (let d = day - reach; d <= day + reach; d++) { const e = best(d); days.push(e ? { day: d, local: e.local, h: e.h, light: e.light, lowerThan: lowerThan(L, e.h), work: Math.abs(d - day) <= worked ? span(work(e, level)) : undefined } : { day: d }); }
   const low = best(day), out = { day, any, days, low: null, utc: [0, 1].map(k => clock.offset(clock.instant((day + k) * DAY)) / 3600) };   // utc: hours ahead of UTC as the day starts and ends
   // the water through the day, by its local clock
   const cut = (d0, d1, every) => { const v = []; for (let l = d0 * DAY; l <= d1 * DAY; l += every) { const t = clock.instant(l); v.push([l, interp(h, ta, step, t)]); } return v; };

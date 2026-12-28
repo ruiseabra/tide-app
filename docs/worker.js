@@ -47,7 +47,7 @@ const jobs = {
   },
   day({ day, shift, hours }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift, hours); },
   // the lowest low of each day, some days either side of one, for the calendars
-  lows({ day, reach = 17 }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, 0, null, reach, reach).days; },
+  lows({ day, reach = 17, level }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, 0, null, reach, reach, level).days; },
   near({ lat, lon }) {
     const r = data.near(lat, lon, 60, 1)[0]; if (!r) return null;
     const [plat, plon] = data.pos(r[1]); return { km: r[0], lat: plat, lon: plon, code: data.head.levels[data.code[r[1]]] };

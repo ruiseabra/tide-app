@@ -1,6 +1,6 @@
 // Keeps the app's own files on the phone, so that it opens without internet. VERSION and BIG are set by tools/build.sh.
 // fetch.bin is large and seldom changes: it has a store of its own (BIG), kept from one version to the next.
-const VERSION = '1e0f7471b9', BIG = 'big-f4838ad08d', FILES = ['./', 'style.css', 'ui.js', 'map.js', 'charts.js', 'worker.js', 'calc.js', 'data.js', 'zones.js', 'names.js', 'types.js', 'guide.bin', 'season.bin', 'pdf.js', 'satellite.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = '21e2684155', BIG = 'big-f4838ad08d', FILES = ['./', 'style.css', 'ui.js', 'map.js', 'charts.js', 'worker.js', 'calc.js', 'data.js', 'zones.js', 'names.js', 'types.js', 'guide.bin', 'season.bin', 'pdf.js', 'satellite.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(Promise.all([
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))),
   caches.open(BIG).then(async c => await c.match('fetch.bin') || c.add(new Request('fetch.bin', { cache: 'reload' })))])));
