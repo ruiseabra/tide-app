@@ -163,8 +163,8 @@ function pickDay() {
 
 // ---------------------------------------------------------------- the whole year, to choose when to travel
 const yearOf = d => dt(d * 86400).getUTCFullYear(), yearKey = y => [S.place.lat, S.place.lon, S.set.below, !!S.set.any, targetOf(), y].join();
-// the level of the shore to reach: the middle of the low shore (the lower third of all tides), of the mid-shore, or the edge between them
-const TARGETS = { low: ['Low shore', 'Middle of the low shore', L => (L.lowest + L.lower) / 2], edge: ['Between', 'Lower edge of the mid-shore', L => L.lower], mid: ['Mid-shore', 'Middle of the mid-shore', L => L.mid] };
+// the level of the shore to reach: the middle of the low shore (the lower third of all tides) or of the mid-shore
+const TARGETS = { low: ['Low shore', 'Middle of the low shore', L => (L.lowest + L.lower) / 2], mid: ['Mid-shore', 'Middle of the mid-shore', L => L.mid] };
 const targetOf = () => TARGETS[S.set.target] ? S.set.target : 'mid', LEAST = 0.5;   // LEAST: hours out of the water for a day to count
 async function yearDays(y) {
   const key = yearKey(y); if (S.yearly?.key === key) return S.yearly; const a = Math.max(FIRST, Date.UTC(y, 0, 1) / 864e5), b = Math.min(LAST, Date.UTC(y, 11, 31) / 864e5), mid = (a + b) >> 1;
