@@ -10,7 +10,7 @@ const jobs = {
   async open() {
     let f; try { f = await (await (await root()).getFileHandle(FILE)).getFile(); } catch (e) { return null; }
     if (!f.size) return null;
-    data = await Data.open(f); now = null; await newTypes(); await ghosts(); data.listed = data.head.built;
+    data = await Data.open(f); now = null; await newTypes(); await ghosts(); data.listed = data.head.sitesDate || data.head.built;
     try { useSites(JSON.parse(await (await (await (await root()).getFileHandle(LIST)).getFile()).text())); } catch (e) { /* no newer list */ }
     return info();
   },
@@ -132,8 +132,8 @@ async function seasonAt(lat, lon) {
   }
   return out;
 }
-function useSites(l) { if (l.date >= data.head.built) { data.head.sites = l.sites; data.listed = l.date; } }
-function info() { const h = data.head; return { built: h.built, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
+function useSites(l) { if (l.date >= (data.head.sitesDate || data.head.built)) { data.head.sites = l.sites; data.listed = l.date; } }
+function info() { const h = data.head; return { built: h.built, tide: h.tide, listed: data.listed, years: h.years, test: h.test, sites: data.sites(), legend: h.legend, limits: h.limits, colours: h.colours, n: h.n, names: !!h.names, coast: h.coast.map(c => ({ size: c.size, keys: Object.keys(c.tiles) })), mb: Math.round(data.blob.size / 1e6), source: h.source }; }
 
 // tide types newer than those of the data file, when the guide brings them
 async function newTypes() { const g = await guide(), t = g && g.text.types; if (!t) return; Object.assign(data.head, { levels: t.levels, legend: t.legend, limits: t.limits }); data.code = Int16Array.from(g.code); }

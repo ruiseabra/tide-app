@@ -22,7 +22,11 @@ if len(sys.argv) > 5:
         o, l, z = head_['sections']['ids']; f.seek(8 + n + o); ids, i = [], 0
         for d in struct.unpack(f'<{head_["n"]}i', zlib.decompress(f.read(l))): i += d; ids.append(i)
     with gzip.open(table, 'rt') as f: at = {int(r['pixel'][1:6]) * 10800 + int(r['pixel'][7:12]): r['code_full'] for r in rows(f)}
-    assert set(at) == set(ids), 'types of other points'
+    assert set(at) <= set(ids), 'types of other points'
+    lost = [i for i in ids if i not in at]; print(len(lost), 'points without a new type keep that of the data file')
+    if lost:
+        with open(data, 'rb') as f: o, l, z = head_['sections']['code']; f.seek(8 + n + o); own = struct.unpack(f'<{head_["n"]}h', zlib.decompress(f.read(l)))
+        own = dict(zip(ids, own)); at.update({i: head_['levels'][own[i]] for i in lost})
     levels = sorted(set(at.values())); assert len(levels) < 256; k = {c: i for i, c in enumerate(levels)}; codes = bytes(k[at[i]] for i in ids)
     text['types'] = dict(levels=levels, legend=rows(open(legend)), limits=[{**r, 'limit': float(r['limit'])} for r in rows(open(limits))])
     known = {(r['trait'], r['letter']) for r in text['types']['legend']}
