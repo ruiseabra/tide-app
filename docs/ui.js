@@ -402,8 +402,13 @@ async function makePdf() {
 }
 async function exportPdf() {
   let f; try { f = await busy(makePdf()); } catch (e) { return toast('The PDF failed: ' + e.message); }
-  const d = $('dialog'), url = URL.createObjectURL(f), can = navigator.canShare && navigator.canShare({ files: [f] });
-  d.innerHTML = `<h2>${esc(f.name)}</h2><p>${Math.max(1, Math.round(f.size / 1024))} kB. ${can ? 'Choose Save to Files to keep it, or send it to someone.' : ''}</p>${!official(S.place) && !(S.name && S.name.kept) ? '<p>The site name is only suggested. You can change it with the pencil at the top, then make the PDF again.</p>' : ''}<div class="row"><button class="btn" id="d1">Close</button>${can ? '<button class="btn main" id="d2">Save or share</button>' : `<a class="btn main" id="d3" download="${esc(f.name)}" href="${url}">Download</a>`}</div>`;
+  // iPhones and iPads: a Home Screen app can't save a file itself (a download link takes over the screen with no way back), so straight to the phone's menu, which has Save to Files. Elsewhere: a plain download
+  const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), can = apple && navigator.canShare && navigator.canShare({ files: [f] });
+  const guess = !official(S.place) && !(S.name && S.name.kept) ? 'The site name is only suggested: the pencil at the top changes it' : '';
+  if (can) try { await navigator.share({ files: [f] }); if (guess) toast(guess); return; } catch (e) { if (e.name === 'AbortError') return; }   // (refused when the PDF took too long after the tap: then with a button)
+  const d = $('dialog'), url = URL.createObjectURL(f);
+  if (!can && !apple) { const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return toast(f.name + ' saved to your downloads' + (guess ? '. ' + guess : '')); }
+  d.innerHTML = `<h2>${esc(f.name)}</h2><p>${Math.max(1, Math.round(f.size / 1024))} kB. ${can ? 'Choose Save to Files to keep it.' : ''}</p>${!official(S.place) && !(S.name && S.name.kept) ? '<p>The site name is only suggested. You can change it with the pencil at the top, then make the PDF again.</p>' : ''}<div class="row"><button class="btn" id="d1">Close</button>${can ? '<button class="btn main" id="d2">Save</button>' : `<a class="btn main" id="d3" download="${esc(f.name)}" href="${url}">Download</a>`}</div>`;
   $('d1').onclick = () => d.close(); d.onclose = () => { URL.revokeObjectURL(url); d.onclose = null; }; if (can) $('d2').onclick = async () => { try { await navigator.share({ files: [f] }); d.close(); } catch (e) { if (e.name !== 'AbortError') toast('Sharing failed: ' + e.message); } }; d.showModal();
 }
 
