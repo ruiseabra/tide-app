@@ -1,6 +1,6 @@
 // Keeps the data file (in the app's private storage) and does the calculations, away from the page.
 'use strict';
-importScripts('zones.js', 'calc.js', 'data.js', 'names.js');
+importScripts('zones.js', 'calc.js', 'data.js', 'names.js', 'widget.js');
 const FILE = 'tides.ctd', LIST = 'sites.json',   // the list: CCTBON sites newer than those in the data file
   LIVE = 'https://raw.githubusercontent.com/ruiseabra/tide-app/sites/sites.json';   // the copy of cctbon.org's list, renewed every 6 hours (.github/workflows/sites.yml)
 let data = null, now = null;   // now: the place in use, with its long-term numbers
@@ -44,6 +44,12 @@ const jobs = {
     now = { p, clock, L, below, key, kept };
     const { c, ...show } = p; show.fetch = await fetchAt(p.i); show.season = await seasonAt(p.plat, p.plon); const { sorted, dayLows, ...long } = L;
     show.tz = clock.tz; return { place: show, long, today: Math.floor(clock.local(Date.now() / 1000) / 86400) };
+  },
+  // the place in use as a text for the Home Screen widget, which counts daytime as the sun down to 5 degrees below the horizon
+  widget({ code, name }) {
+    if (!data.head.tide) throw new Error('Load the newest data file first, in Settings.');
+    const { p, clock, below, kept } = now, L = below === 5 && kept[false] || Calc.longTerm(data.tides, p, clock, 5, data.head.years, false);
+    return widgetText({ ...p, tz: clock.tz }, L, data.tides.b, p.code, code, name);
   },
   day({ day, shift, hours }) { return Calc.fieldDay(data.tides, now.p, now.clock, now.L, day, now.below, shift, hours); },
   // the lowest low of each day, some days either side of one, for the calendars
